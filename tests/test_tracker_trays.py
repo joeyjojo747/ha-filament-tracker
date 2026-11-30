@@ -41,6 +41,7 @@ def test_unload_when_idle_clears_silently_and_remembers(s):
 
 def test_unload_while_printing_keeps_assignment_and_marks_runout_pending(s):
     i = s.add_spool("eSun", "PLA", "#000"); assign(s, "ams1_tray3", i)
+    s.start_print("k", "x", "t0")                   # printing means a print is open
     on_tray(s, "ams1_tray3", tray(empty=True), printing=True)
     slot = s.get_slot("ams1_tray3")                 # asked after the print (Task 4)
     assert slot.spool_id == i and slot.emptied_in_print is True
@@ -120,6 +121,7 @@ def test_runout_yes_zeroes_and_archives(s):
 def test_runout_targets_the_emptied_spool_not_a_replacement(s):
     old = s.add_spool("Old", "PLA", "#000"); new = s.add_spool("New", "PLA", "#000")
     assign(s, "ams1_tray1", old)
+    s.start_print("k", "x", "t0")
     on_tray(s, "ams1_tray1", tray(empty=True), printing=True)
     on_tray(s, "ams1_tray1", tray(), printing=True)   # owner reloads mid-print
     assign(s, "ams1_tray1", new)

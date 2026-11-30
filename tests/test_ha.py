@@ -275,3 +275,17 @@ async def test_split_seen_mid_print_is_used_at_finish(s, fake, cfg):
     fake.states[cfg.print_weight_entity] = load("print_weight_single.json")   # split gone again
     await r.handle_state(cfg.print_status_entity, {"state": "finish", "attributes": {}})
     assert s.get_spool(i).remaining_g == 1000.0 - 263.67
+
+
+async def test_failed_first_resync_does_not_stop_the_app(s, fake, cfg):
+    calls = {"n": 0}
+    real = fake.get_states
+
+    async def flaky(ids):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise ConnectionError("core not up yet")
+        return await real(ids)
+    fake.get_states = flaky
+    await Runner(s, fake, cfg).start()
+    assert "subscribe" in fake.calls

@@ -179,7 +179,10 @@ class Runner:
 
     # -- entry points ----------------------------------------------------------
     async def start(self) -> None:
-        await self.resync()
+        try:
+            await self.resync()
+        except Exception as e:  # Core not up yet: subscribe retries, and resyncs once connected
+            log.warning("first read of Home Assistant failed (%s); will retry", e)
         await self.ha.subscribe(self.cfg.all_entities(), self.handle_state, on_reconnect=self.resync)
 
     async def resync(self) -> None:
@@ -207,7 +210,7 @@ class Runner:
             elif entity_id == self.cfg.print_weight_entity:
                 actions = on_print_weight(self.store, parse_tray_weights(state)[1])
             elif entity_id == self.cfg.print_status_entity:
-                if print_phase(state.get("state")) in ("active", "finished", "failed"):
+                if print_phase(state.get("state")) in ("active", "finished", "failed", "idle"):
                     others = await self.ha.get_states([
                         self.cfg.print_weight_entity, self.cfg.print_progress_entity,
                         self.cfg.task_name_entity, self.cfg.tray_entities["external"]])
@@ -225,7 +228,7 @@ class Runner:
             progress = max(progress, open_.progress)
         total, by_slot = parse_tray_weights(states.get(self.cfg.print_weight_entity, UNAVAILABLE))
         task = states.get(self.cfg.task_name_entity, UNAVAILABLE).get("state")
-        task = task if task not in (None, "", "unknown", "unavailable") else "unnamed print"
+        task = task if task not in (None, "", "unknown", "unavailable") else ""  # "" = not known now
         external = parse_tray(states.get(self.cfg.tray_entities["external"], UNAVAILABLE))
         return on_print_status(self.store, phase, task, progress, total, by_slot,
                                external.available and external.active, _now())

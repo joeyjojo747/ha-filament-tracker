@@ -8,6 +8,10 @@
   <h2 style="margin-top:0">New spool{% if for_slot %} for {{ slot_label(for_slot) }}{% endif %}</h2>
   <form method="post" action="{{ root }}spools">
     {% if for_slot %}<input type="hidden" name="for_slot" value="{{ for_slot }}">{% endif %}
+    {% if held %}
+      <label class="check"><input type="checkbox" name="apply_held" value="on" checked>
+        Apply {{ held | sum(attribute="grams") | grams }} waiting from earlier prints to this spool</label>
+    {% endif %}
     <label for="brand">Brand</label><input type="text" id="brand" name="brand" required>
     <label for="material">Material</label><input type="text" id="material" name="material" placeholder="PLA, PETG…" required>
     <label for="color_hex">Colour</label><input type="color" id="color_hex" name="color_hex" value="#000000">

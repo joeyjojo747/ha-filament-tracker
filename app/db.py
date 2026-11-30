@@ -28,7 +28,8 @@ CREATE TABLE IF NOT EXISTS slots (
     serial TEXT,
     material TEXT NOT NULL DEFAULT '',
     color_hex TEXT NOT NULL DEFAULT '',
-    emptied_in_print INTEGER NOT NULL DEFAULT 0
+    emptied_in_print INTEGER NOT NULL DEFAULT 0,
+    emptied_print_id INTEGER
 );
 CREATE TABLE IF NOT EXISTS prints (
     id INTEGER PRIMARY KEY,
@@ -40,7 +41,8 @@ CREATE TABLE IF NOT EXISTS prints (
     progress REAL NOT NULL DEFAULT 0,
     needs_split INTEGER NOT NULL DEFAULT 0,
     review INTEGER NOT NULL DEFAULT 0,
-    split_json TEXT
+    split_json TEXT,
+    slots_json TEXT
 );
 CREATE TABLE IF NOT EXISTS usage (
     id INTEGER PRIMARY KEY,
@@ -76,7 +78,8 @@ class Slot:
     serial: str | None
     material: str
     color_hex: str
-    emptied_in_print: bool
+    emptied_in_print: bool  # a run-out question is waiting for this slot
+    emptied_print_id: int | None = None  # the print during which it emptied
 
 
 @dataclass
@@ -91,6 +94,7 @@ class Print:
     needs_split: bool
     review: bool
     split: dict | None = None  # first per-tray split seen while printing
+    slot_spools: dict | None = None  # slot -> spool id (or None) when the print closed
 
 
 @dataclass
@@ -111,6 +115,9 @@ def _row(cls, row):
     for f in fields(cls):
         if f.name == "split":
             vals["split"] = json.loads(row["split_json"]) if row["split_json"] else None
+            continue
+        if f.name == "slot_spools":
+            vals["slot_spools"] = json.loads(row["slots_json"]) if row["slots_json"] else None
             continue
         v = row[f.name]
         if f.type in ("bool", "bool | None") and v is not None:
@@ -222,9 +229,10 @@ class Store:
     def save_slot(self, slot: Slot):
         self._write(
             "UPDATE slots SET spool_id = ?, last_spool_id = ?, loaded = ?, serial = ?, material = ?, "
-            "color_hex = ?, emptied_in_print = ? WHERE slot = ?",
+            "color_hex = ?, emptied_in_print = ?, emptied_print_id = ? WHERE slot = ?",
             (slot.spool_id, slot.last_spool_id, None if slot.loaded is None else int(slot.loaded),
-             slot.serial, slot.material or "", slot.color_hex or "", int(bool(slot.emptied_in_print)), slot.slot))
+             slot.serial, slot.material or "", slot.color_hex or "", int(bool(slot.emptied_in_print)),
+             slot.emptied_print_id, slot.slot))
 
     # -- prints --------------------------------------------------------------
     def open_print(self) -> Print | None:
@@ -241,7 +249,7 @@ class Store:
         self._write("UPDATE prints SET progress = ? WHERE id = ?", (float(progress), print_id))
 
     def close_print(self, print_id, outcome, progress, ended_at, needs_split=False, review=False,
-                    usages=()) -> bool:
+                    usages=(), slot_spools=None) -> bool:
         """Close an open print and write its usage in one transaction.
 
         usages: (slot, spool_id, grams, estimated, state) tuples. Returns False, and
@@ -249,9 +257,10 @@ class Store:
         """
         with self._lock, self._db:
             cur = self._db.execute(
-                "UPDATE prints SET outcome = ?, progress = ?, ended_at = ?, needs_split = ?, review = ? "
-                "WHERE id = ? AND ended_at IS NULL",
-                (outcome, float(progress), ended_at, int(needs_split), int(review), print_id))
+                "UPDATE prints SET outcome = ?, progress = ?, ended_at = ?, needs_split = ?, review = ?, "
+                "slots_json = ? WHERE id = ? AND ended_at IS NULL",
+                (outcome, float(progress or 0), ended_at, int(needs_split), int(review),
+                 None if slot_spools is None else json.dumps(slot_spools), print_id))
             if cur.rowcount == 0:
                 return False
             for slot, spool_id, grams, estimated, state in usages:

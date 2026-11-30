@@ -60,7 +60,7 @@ def test_non_numeric_total():
 
 @pytest.mark.parametrize("status,phase", [
     ("prepare", "active"), ("running", "active"), ("pause", "active"),
-    ("finish", "finished"), ("failed", "failed"), ("idle", "other"), ("offline", "other")])
+    ("finish", "finished"), ("failed", "failed"), ("idle", "idle"), ("offline", "other")])
 def test_print_phase(status, phase):
     assert print_phase(status) == phase
 

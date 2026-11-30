@@ -88,7 +88,7 @@ def parse_tray_weights(state: dict) -> tuple[float | None, dict[str, float] | No
 _ACTIVE = {"prepare", "running", "pause"}
 
 
-def print_phase(status: str) -> Literal["active", "finished", "failed", "other"]:
+def print_phase(status: str) -> Literal["active", "finished", "failed", "idle", "other"]:
     s = (status or "").strip().lower()
     if s in _ACTIVE:
         return "active"
@@ -96,4 +96,6 @@ def print_phase(status: str) -> Literal["active", "finished", "failed", "other"]
         return "finished"
     if s == "failed":
         return "failed"
+    if s == "idle":
+        return "idle"  # the printer is between jobs; an open print here was missed
     return "other"

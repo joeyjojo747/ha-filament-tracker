@@ -22,12 +22,17 @@ def _same_colour(a: str, b: str) -> bool:
 
 
 def _release(store: Store, slot: Slot) -> None:
-    """Take the slot's spool out to storage, remembering it as the last spool."""
+    """Take the slot's spool out to storage, remembering it as the last spool.
+
+    While a run-out question is waiting, last_spool_id keeps pointing at the spool that
+    ran out, so the answer acts on that spool and never on a replacement.
+    """
     if slot.spool_id is not None:
         sp = store.get_spool(slot.spool_id)
         if sp is not None and sp.status != "archived":
             store.update_spool(sp.id, status="storage")
-        slot.last_spool_id = slot.spool_id
+        if not slot.emptied_in_print:
+            slot.last_spool_id = slot.spool_id
         slot.spool_id = None
 
 
@@ -56,9 +61,15 @@ def on_tray(store: Store, slot: str, tray: TrayState, printing: bool) -> list[Ac
         if cur.loaded is False:
             return []
         cur.loaded, cur.serial = False, None
-        if printing and cur.spool_id is not None:
-            cur.last_spool_id = cur.spool_id  # kept assigned; asked about after the print
+        open_ = store.open_print() if printing else None
+        if open_ is not None and cur.emptied_print_id == open_.id:
+            pass  # tray flapping while the owner feeds a spool: the first emptying is what counts
+        elif open_ is not None and cur.spool_id is not None:
+            # ran out mid-print: kept on record, its grams for this print land on it,
+            # and the owner is asked after the print
+            cur.last_spool_id = cur.spool_id
             cur.emptied_in_print = True
+            cur.emptied_print_id = open_.id
         else:
             _release(store, cur)
         store.save_slot(cur)
@@ -69,10 +80,7 @@ def on_tray(store: Store, slot: str, tray: TrayState, printing: bool) -> list[Ac
     if unchanged:
         return []
 
-    if cur.loaded is True or not cur.emptied_in_print:
-        # A different spool than the one we knew about (or first sighting): unload first.
-        # A spool that emptied mid-print stays assigned so the print's grams still land on it.
-        _release(store, cur)
+    _release(store, cur)  # a different spool than the one we knew about (or first sighting)
     cur.loaded, cur.serial = True, tray.serial
     cur.material, cur.color_hex = tray.material, tray.color_hex
 
@@ -117,13 +125,16 @@ def resolve_runout(store: Store, slot: str, ran_out: bool) -> list[Action]:
     cur = store.get_slot(slot)
     target = cur.last_spool_id if cur.emptied_in_print and cur.last_spool_id else cur.spool_id
     if target is not None:
+        if cur.spool_id == target:  # still on record in the tray: take it out
+            cur.spool_id = None
+            if not ran_out:
+                store.update_spool(target, status="storage")
         if ran_out:
             store.update_spool(target, remaining_g=0, status="archived")
+            if cur.last_spool_id == target:
+                cur.last_spool_id = None
         else:
-            store.update_spool(target, status="storage")
-        if cur.spool_id == target:
-            cur.spool_id = None
-            cur.last_spool_id = None if ran_out else target
+            cur.last_spool_id = target
     cur.emptied_in_print = False
     store.save_slot(cur)
     return [Action("publish", slot=slot)]
@@ -139,37 +150,79 @@ def reconcile(store: Store, trays: dict[str, TrayState], printing: bool) -> list
 AMS_SLOTS = ("ams1_tray1", "ams1_tray2", "ams1_tray3", "ams1_tray4")
 
 
-def _usage_rows(store: Store, grams_by_slot: dict[str, float], estimated: bool) -> list[tuple]:
+def _slot_spools(store: Store, print_id: int) -> dict[str, int | None]:
+    """Which spool each slot's grams belong to for this print: the spool that ran out
+    during it, else the spool assigned now."""
+    out = {}
+    for sl in store.list_slots():
+        ran_out_here = sl.emptied_print_id == print_id and sl.last_spool_id is not None
+        out[sl.slot] = sl.last_spool_id if ran_out_here else sl.spool_id
+    return out
+
+
+def _usage_rows(slot_spools: dict[str, int | None], grams_by_slot: dict[str, float],
+                estimated: bool) -> list[tuple]:
     rows = []
     for slot, grams in grams_by_slot.items():
         if grams is None or grams <= 0:
             continue
-        spool_id = store.get_slot(slot).spool_id
+        spool_id = slot_spools.get(slot)
         rows.append((slot, spool_id, float(grams), estimated, "applied" if spool_id is not None else "held"))
     return rows
 
 
-def _whole_print_slot(store: Store, external_active: bool) -> str | None:
+def _whole_print_slot(store: Store, print_id: int, external_active: bool) -> str | None:
     """The one slot a print without a per-tray split can only have used, or None."""
     if external_active:
         return EXTERNAL
-    loaded = [s.slot for s in store.list_slots()
-              if s.slot in AMS_SLOTS and (s.loaded or s.emptied_in_print)]
-    return loaded[0] if len(loaded) == 1 else None
+    candidates = [sl.slot for sl in store.list_slots()
+                  if (sl.slot in AMS_SLOTS and (sl.loaded or sl.emptied_print_id == print_id))
+                  or (sl.slot == EXTERNAL and sl.spool_id is not None)]
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def _close(store: Store, p, outcome: str, progress: float, now: str,
+           grams: dict[str, float] | None, estimated: bool) -> list[Action]:
+    """Close an open print once: write its usage, or mark it needs_split when grams is None."""
+    slot_spools = _slot_spools(store, p.id)
+    runout = [sl.slot for sl in store.list_slots() if sl.emptied_print_id == p.id and sl.emptied_in_print]
+    needs_split = grams is None
+    rows = [] if needs_split else _usage_rows(slot_spools, grams, estimated)
+    closed = store.close_print(p.id, outcome, progress, now, needs_split=needs_split,
+                               review=bool(runout) or p.review, usages=rows, slot_spools=slot_spools)
+    if not closed:
+        return []
+    actions = [Action("ask_runout", slot=slot) for slot in runout]
+    if needs_split:
+        actions.append(Action("ask_split", print_id=p.id))
+    actions.append(Action("publish"))
+    return actions
 
 
 def on_print_status(store: Store, phase: str, task_name: str, progress: float,
                     total_g: float | None, by_slot: dict[str, float] | None,
                     external_active: bool, now: str) -> list[Action]:
     open_ = store.open_print()
+    actions: list[Action] = []
+
+    if phase == "idle" or (phase == "active" and open_ is not None and task_name
+                           and task_name != open_.task_name):
+        # we missed the end of the open print: never merge it into the next one, never guess
+        if open_ is not None:
+            actions += _close(store, open_, "unknown", open_.progress, now, None, False)
+            open_ = None
+        if phase == "idle":
+            return actions
+
     if phase == "active":
         if open_ is None:
-            store.start_print(f"{task_name}|{now}", task_name, now)
+            name = task_name or "unnamed print"
+            store.start_print(f"{name}|{now}", name, now)
         if by_slot:
             on_print_weight(store, by_slot)
-        return []
+        return actions
     if phase not in ("finished", "failed") or open_ is None:
-        return []
+        return actions
     if by_slot:
         on_print_weight(store, by_slot)
     open_ = store.get_print(open_.id)
@@ -186,24 +239,12 @@ def on_print_status(store: Store, phase: str, task_name: str, progress: float,
         if by_slot:
             grams = dict(by_slot)
         else:
-            only = _whole_print_slot(store, external_active)
+            only = _whole_print_slot(store, open_.id, external_active)
             if only is not None:
                 grams = {only: float(total_g)}
-
-    runout = [s.slot for s in store.list_slots() if s.emptied_in_print]
-    needs_split = grams is None
-    rows = [] if needs_split else _usage_rows(
-        store, {k: v * factor for k, v in grams.items()}, estimated=failed)
-
-    closed = store.close_print(open_.id, "failed" if failed else "finished", progress, now,
-                               needs_split=needs_split, review=bool(runout) or open_.review, usages=rows)
-    if not closed:
-        return []
-    actions = [Action("ask_runout", slot=slot) for slot in runout]
-    if needs_split:
-        actions.append(Action("ask_split", print_id=open_.id))
-    actions.append(Action("publish"))
-    return actions
+    if grams is not None:
+        grams = {k: v * factor for k, v in grams.items()}
+    return actions + _close(store, open_, "failed" if failed else "finished", progress, now, grams, failed)
 
 
 def on_print_weight(store: Store, by_slot: dict[str, float] | None) -> list[Action]:
@@ -219,6 +260,10 @@ def on_print_weight(store: Store, by_slot: dict[str, float] | None) -> list[Acti
 
 def split_print(store: Store, print_id: int, grams_by_slot: dict[str, float]) -> list[Action]:
     """Grams typed in by the owner for a print that had no per-tray split. Used as entered."""
-    if store.record_split(print_id, _usage_rows(store, grams_by_slot, estimated=False)):
+    p = store.get_print(print_id)
+    if p is None:
+        return []
+    slot_spools = p.slot_spools or {sl.slot: sl.spool_id for sl in store.list_slots()}
+    if store.record_split(print_id, _usage_rows(slot_spools, grams_by_slot, estimated=False)):
         return [Action("publish")]
     return []

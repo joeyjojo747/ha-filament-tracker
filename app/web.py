@@ -102,8 +102,9 @@ def create_app(store: Store, on_change: Callable[[], Awaitable]) -> FastAPI:
     @app.get("/spools", response_class=HTMLResponse)
     async def spools(request: Request, for_slot: str = ""):
         in_slot = {s.spool_id: s.slot for s in store.list_slots() if s.spool_id is not None}
+        for_slot = for_slot if for_slot in SLOTS else ""
         return page(request, "spools.html", spools=store.list_spools(), in_slot=in_slot,
-                    for_slot=for_slot if for_slot in SLOTS else "")
+                    for_slot=for_slot, held=store.held_usage(for_slot) if for_slot else [])
 
     @app.post("/spools")
     async def add_spool(request: Request):
@@ -116,7 +117,7 @@ def create_app(store: Store, on_change: Callable[[], Awaitable]) -> FastAPI:
             start_g=start, remaining_g=_float(form.get("remaining_g")))
         for_slot = str(form.get("for_slot") or "")
         if for_slot in SLOTS:
-            assign(store, for_slot, spool_id, apply_held=True)
+            assign(store, for_slot, spool_id, apply_held=form.get("apply_held") == "on")
             return await back(request)
         return await back(request, "spools")
 

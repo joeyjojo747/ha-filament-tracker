@@ -114,12 +114,18 @@ def test_add_spool_full_and_part_used(client, s):
     assert got == [("eSun", 1000.0), ("X", 412.0)]
 
 
-def test_add_spool_for_a_slot_assigns_it_and_applies_held(client, s):
+def test_add_spool_for_a_slot_offers_held_grams_and_applies_only_when_ticked(client, s):
     make_held(s, "ams1_tray4", "bracket_v3", 42.0)
+    html = client.get("/spools?for_slot=ams1_tray4").text
+    assert 'name="apply_held"' in html and "42 g" in html
     client.post("/spools", data={"brand": "X", "material": "PETG", "color_hex": "#888888",
                                  "start_g": "1000", "remaining_g": "", "for_slot": "ams1_tray4"})
     sp = s.list_spools()[0]
-    assert s.get_slot("ams1_tray4").spool_id == sp.id and sp.remaining_g == 958.0
+    assert s.get_slot("ams1_tray4").spool_id == sp.id and sp.remaining_g == 1000.0
+    client.post("/spools", data={"brand": "Y", "material": "PETG", "color_hex": "#888888",
+                                 "start_g": "1000", "remaining_g": "", "for_slot": "ams1_tray4",
+                                 "apply_held": "on"})
+    assert s.list_spools()[1].remaining_g == 958.0
 
 
 def test_edit_and_archive_spool(client, s):
