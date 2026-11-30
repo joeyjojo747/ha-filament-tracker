@@ -1,0 +1,255 @@
+"""SQLite store. All SQL lives here. Pure: no Home Assistant imports."""
+from __future__ import annotations
+
+import sqlite3
+import threading
+from dataclasses import dataclass, fields
+
+SLOTS = ("ams1_tray1", "ams1_tray2", "ams1_tray3", "ams1_tray4", "external")
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS spools (
+    id INTEGER PRIMARY KEY,
+    brand TEXT NOT NULL,
+    material TEXT NOT NULL,
+    color_hex TEXT NOT NULL,
+    serial TEXT UNIQUE,
+    start_g REAL NOT NULL,
+    remaining_g REAL NOT NULL,
+    status TEXT NOT NULL DEFAULT 'storage',
+    overdrawn INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS slots (
+    slot TEXT PRIMARY KEY,
+    spool_id INTEGER REFERENCES spools(id),
+    last_spool_id INTEGER REFERENCES spools(id),
+    loaded INTEGER,
+    serial TEXT,
+    material TEXT NOT NULL DEFAULT '',
+    color_hex TEXT NOT NULL DEFAULT '',
+    emptied_in_print INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS prints (
+    id INTEGER PRIMARY KEY,
+    job_key TEXT NOT NULL UNIQUE,
+    task_name TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    ended_at TEXT,
+    outcome TEXT,
+    progress REAL NOT NULL DEFAULT 0,
+    needs_split INTEGER NOT NULL DEFAULT 0,
+    review INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS usage (
+    id INTEGER PRIMARY KEY,
+    print_id INTEGER NOT NULL REFERENCES prints(id),
+    slot TEXT NOT NULL,
+    spool_id INTEGER REFERENCES spools(id),
+    grams REAL NOT NULL,
+    estimated INTEGER NOT NULL DEFAULT 0,
+    state TEXT NOT NULL
+);
+"""
+
+
+@dataclass
+class Spool:
+    id: int
+    brand: str
+    material: str
+    color_hex: str
+    serial: str | None
+    start_g: float
+    remaining_g: float
+    status: str
+    overdrawn: bool
+
+
+@dataclass
+class Slot:
+    slot: str
+    spool_id: int | None
+    last_spool_id: int | None
+    loaded: bool | None  # None = never seen
+    serial: str | None
+    material: str
+    color_hex: str
+    emptied_in_print: bool
+
+
+@dataclass
+class Print:
+    id: int
+    job_key: str
+    task_name: str
+    started_at: str
+    ended_at: str | None
+    outcome: str | None
+    progress: float
+    needs_split: bool
+    review: bool
+
+
+@dataclass
+class Usage:
+    id: int
+    print_id: int
+    slot: str
+    spool_id: int | None
+    grams: float
+    estimated: bool
+    state: str
+
+
+def _row(cls, row):
+    if row is None:
+        return None
+    vals = {}
+    for f in fields(cls):
+        v = row[f.name]
+        if f.type in ("bool", "bool | None") and v is not None:
+            v = bool(v)
+        vals[f.name] = v
+    return cls(**vals)
+
+
+class Store:
+    def __init__(self, path: str):
+        self._lock = threading.RLock()
+        self._db = sqlite3.connect(path, check_same_thread=False)
+        self._db.row_factory = sqlite3.Row
+        self._db.execute("PRAGMA foreign_keys = ON")
+        with self._lock, self._db:
+            self._db.executescript(_SCHEMA)
+            self._db.executemany(
+                "INSERT OR IGNORE INTO slots (slot) VALUES (?)", [(s,) for s in SLOTS])
+
+    # -- helpers -------------------------------------------------------------
+    def _one(self, sql, args=()):
+        with self._lock:
+            return self._db.execute(sql, args).fetchone()
+
+    def _all(self, sql, args=()):
+        with self._lock:
+            return self._db.execute(sql, args).fetchall()
+
+    def _write(self, sql, args=()) -> int:
+        with self._lock, self._db:
+            return self._db.execute(sql, args).lastrowid
+
+    # -- spools --------------------------------------------------------------
+    def add_spool(self, brand, material, color_hex, start_g=1000.0, remaining_g=None, serial=None) -> int:
+        remaining = start_g if remaining_g is None else max(0.0, float(remaining_g))
+        return self._write(
+            "INSERT INTO spools (brand, material, color_hex, serial, start_g, remaining_g) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (brand, material, color_hex, serial or None, float(start_g), float(remaining)))
+
+    def get_spool(self, id) -> Spool:
+        return _row(Spool, self._one("SELECT * FROM spools WHERE id = ?", (id,)))
+
+    def list_spools(self, include_archived=False) -> list[Spool]:
+        sql = "SELECT * FROM spools"
+        if not include_archived:
+            sql += " WHERE status != 'archived'"
+        return [_row(Spool, r) for r in self._all(sql + " ORDER BY id")]
+
+    def spool_by_serial(self, serial) -> Spool | None:
+        if not serial:
+            return None
+        return _row(Spool, self._one("SELECT * FROM spools WHERE serial = ?", (serial,)))
+
+    def set_remaining(self, spool_id, grams):
+        """A correction by hand: clamps at 0 and clears the overdrawn flag."""
+        self._write("UPDATE spools SET remaining_g = ?, overdrawn = 0 WHERE id = ?",
+                    (max(0.0, float(grams)), spool_id))
+
+    def archive(self, spool_id):
+        self._write("UPDATE spools SET status = 'archived' WHERE id = ?", (spool_id,))
+
+    _SPOOL_FIELDS = {"brand", "material", "color_hex", "serial", "start_g", "remaining_g", "status", "overdrawn"}
+
+    def update_spool(self, id, **fields_):
+        bad = set(fields_) - self._SPOOL_FIELDS
+        if bad:
+            raise ValueError(f"unknown spool fields: {sorted(bad)}")
+        if not fields_:
+            return
+        if "remaining_g" in fields_:
+            fields_["remaining_g"] = max(0.0, float(fields_["remaining_g"]))
+        cols = ", ".join(f"{k} = ?" for k in fields_)
+        self._write(f"UPDATE spools SET {cols} WHERE id = ?", (*fields_.values(), id))
+
+    def adjust_remaining(self, spool_id, delta_g):
+        """Subtract delta_g (may be negative to give grams back); clamps at 0."""
+        with self._lock, self._db:
+            row = self._db.execute("SELECT remaining_g FROM spools WHERE id = ?", (spool_id,)).fetchone()
+            new = row["remaining_g"] - float(delta_g)
+            if new < 0:
+                self._db.execute("UPDATE spools SET remaining_g = 0, overdrawn = 1 WHERE id = ?", (spool_id,))
+            else:
+                self._db.execute("UPDATE spools SET remaining_g = ? WHERE id = ?", (new, spool_id))
+
+    # -- slots ---------------------------------------------------------------
+    def get_slot(self, slot) -> Slot:
+        return _row(Slot, self._one("SELECT * FROM slots WHERE slot = ?", (slot,)))
+
+    def list_slots(self) -> list[Slot]:
+        order = {s: i for i, s in enumerate(SLOTS)}
+        return sorted((_row(Slot, r) for r in self._all("SELECT * FROM slots")), key=lambda s: order[s.slot])
+
+    def save_slot(self, slot: Slot):
+        self._write(
+            "UPDATE slots SET spool_id = ?, last_spool_id = ?, loaded = ?, serial = ?, material = ?, "
+            "color_hex = ?, emptied_in_print = ? WHERE slot = ?",
+            (slot.spool_id, slot.last_spool_id, None if slot.loaded is None else int(slot.loaded),
+             slot.serial, slot.material or "", slot.color_hex or "", int(bool(slot.emptied_in_print)), slot.slot))
+
+    # -- prints --------------------------------------------------------------
+    def open_print(self) -> Print | None:
+        return _row(Print, self._one("SELECT * FROM prints WHERE ended_at IS NULL ORDER BY id DESC LIMIT 1"))
+
+    def start_print(self, job_key, task_name, started_at) -> int:
+        with self._lock, self._db:
+            self._db.execute(
+                "INSERT OR IGNORE INTO prints (job_key, task_name, started_at) VALUES (?, ?, ?)",
+                (job_key, task_name, started_at))
+            return self._db.execute("SELECT id FROM prints WHERE job_key = ?", (job_key,)).fetchone()["id"]
+
+    def set_progress(self, print_id, progress):
+        self._write("UPDATE prints SET progress = ? WHERE id = ?", (float(progress), print_id))
+
+    def close_print(self, print_id, outcome, progress, ended_at, needs_split=False, review=False):
+        self._write(
+            "UPDATE prints SET outcome = ?, progress = ?, ended_at = ?, needs_split = ?, review = ? WHERE id = ?",
+            (outcome, float(progress), ended_at, int(needs_split), int(review), print_id))
+
+    def list_prints(self, limit=50) -> list[Print]:
+        return [_row(Print, r) for r in self._all("SELECT * FROM prints ORDER BY id DESC LIMIT ?", (limit,))]
+
+    # -- usage ---------------------------------------------------------------
+    def add_usage(self, print_id, slot, spool_id, grams, estimated, state) -> int:
+        if state not in ("applied", "held"):
+            raise ValueError(state)
+        uid = self._write(
+            "INSERT INTO usage (print_id, slot, spool_id, grams, estimated, state) VALUES (?, ?, ?, ?, ?, ?)",
+            (print_id, slot, spool_id, float(grams), int(bool(estimated)), state))
+        if state == "applied" and spool_id is not None:
+            self.adjust_remaining(spool_id, grams)
+        return uid
+
+    def get_usage(self, usage_id) -> Usage | None:
+        return _row(Usage, self._one("SELECT * FROM usage WHERE id = ?", (usage_id,)))
+
+    def held_usage(self, slot=None) -> list[Usage]:
+        sql, args = "SELECT * FROM usage WHERE state = 'held'", ()
+        if slot is not None:
+            sql, args = sql + " AND slot = ?", (slot,)
+        return [_row(Usage, r) for r in self._all(sql + " ORDER BY id", args)]
+
+    def apply_usage(self, usage_id, spool_id):
+        u = self.get_usage(usage_id)
+        if u is None or u.state != "held":
+            return
+        self._write("UPDATE usage SET spool_id = ?, state = 'applied' WHERE id = ?", (spool_id, usage_id))
+        self.adjust_remaining(spool_id, u.grams)

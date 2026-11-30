@@ -1,0 +1,76 @@
+from app.db import Store
+
+
+def test_five_slots_exist_on_open():
+    assert [s.slot for s in Store(":memory:").list_slots()] == [
+        "ams1_tray1", "ams1_tray2", "ams1_tray3", "ams1_tray4", "external"]
+
+
+def test_new_spool_defaults():
+    s = Store(":memory:"); sp = s.get_spool(s.add_spool("eSun", "PLA+", "#000000"))
+    assert (sp.start_g, sp.remaining_g, sp.status) == (1000.0, 1000.0, "storage")
+
+
+def test_part_used_spool():
+    s = Store(":memory:")
+    assert s.get_spool(s.add_spool("X", "PETG", "#888888", remaining_g=412)).remaining_g == 412
+
+
+def test_set_remaining_clamps_at_zero():
+    s = Store(":memory:"); i = s.add_spool("X", "PLA", "#fff"); s.set_remaining(i, -5)
+    assert s.get_spool(i).remaining_g == 0
+
+
+def test_start_print_is_idempotent_on_job_key():
+    s = Store(":memory:")
+    assert s.start_print("k", "a", "t0") == s.start_print("k", "a", "t0")
+
+
+def test_only_one_open_print():
+    s = Store(":memory:"); p = s.start_print("k", "a", "t0")
+    assert s.open_print().id == p
+    s.close_print(p, "finished", 100, "t1"); assert s.open_print() is None
+
+
+def test_spool_by_serial():
+    s = Store(":memory:"); i = s.add_spool("Bambu", "PLA", "#FFFFFF", serial="ABC")
+    assert s.spool_by_serial("ABC").id == i and s.spool_by_serial("NOPE") is None
+
+
+def test_archive_hides_from_default_list():
+    s = Store(":memory:"); i = s.add_spool("A", "PLA", "#000"); s.archive(i)
+    assert s.get_spool(i).status == "archived"
+    assert s.list_spools() == [] and len(s.list_spools(include_archived=True)) == 1
+
+
+def test_save_slot_round_trips():
+    s = Store(":memory:"); i = s.add_spool("A", "PLA", "#000")
+    slot = s.get_slot("ams1_tray2")
+    slot.spool_id, slot.loaded, slot.material = i, True, "PLA"
+    s.save_slot(slot)
+    got = s.get_slot("ams1_tray2")
+    assert (got.spool_id, got.loaded, got.material) == (i, True, "PLA")
+
+
+def test_apply_usage_deducts_and_flags_overdraw():
+    s = Store(":memory:"); i = s.add_spool("A", "PLA", "#000", remaining_g=30)
+    p = s.start_print("k", "x", "t0")
+    u = s.add_usage(p, "ams1_tray1", None, 42.0, False, "held")
+    assert [x.id for x in s.held_usage("ams1_tray1")] == [u]
+    s.apply_usage(u, i)
+    sp = s.get_spool(i)
+    assert (sp.remaining_g, sp.overdrawn) == (0, True)
+    assert s.held_usage() == []
+
+
+def test_set_progress_is_stored_on_print():
+    s = Store(":memory:"); p = s.start_print("k", "x", "t0"); s.set_progress(p, 40)
+    assert s.open_print().progress == 40
+
+
+def test_data_survives_reopen(tmp_path):
+    path = str(tmp_path / "f.db")
+    s = Store(path); i = s.add_spool("A", "PLA", "#000"); s.start_print("k", "x", "t0")
+    s2 = Store(path)
+    assert s2.get_spool(i).brand == "A" and s2.open_print().job_key == "k"
+    assert len(s2.list_slots()) == 5
