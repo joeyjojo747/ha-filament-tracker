@@ -23,11 +23,16 @@ name `P1S_R2D2`. Only `sensor.p1s_r2d2_ams_1_status` uses the device name.
 | Task name | `sensor.p1s_01p00a450601013_task_name` | `task_name.json` (idle), `task_name_printing.json` |
 | Active tray | `sensor.p1s_01p00a450601013_active_tray` | `active_tray.json` |
 
-## PROVISIONAL files: the app must not go into real use until these are real
+## Real 4-colour capture (2026-11-30, `4-At-Once-Filament-Swatch`)
 
-| File | Status |
-| --- | --- |
-| `print_weight_multi.json` | Hand-written two-tray split. The key form `AMS 1 Tray N` is now **confirmed** from real single-tray data; what is not yet seen is two keys at once. Replace after a two-colour print from Bambu Studio. |
+No fixtures are hand-written any more. `print_weight_multi.json` is the real state from
+Home Assistant history for a 4-colour print sent from Bambu Studio (cloud):
+
+- Status `prepare` at 18:06:52: `Print weight` went to `0` with **no split**.
+- Status `running` at 18:07:06: `Print weight` 6.9 with `AMS 1 Tray 1` 1.42, `Tray 2` 2.07,
+  `Tray 3` 1.82, `Tray 4` 1.59 (sum 6.90). So the split arrives at `running`, not `prepare`,
+  and multi-tray prints get one key per tray.
+- `Task name`'s `ams_mapping` was `[{"ams":0,"tray":0}, ... {"ams":0,"tray":3}]` (0-based).
 
 `tray_empty.json` is now real (from history), replacing the hand-written one.
 

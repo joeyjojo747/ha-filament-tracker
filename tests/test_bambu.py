@@ -41,9 +41,11 @@ def test_external_spool_active_flag():
 
 
 def test_multicolour_weights_sum_to_total():
+    # real 4-colour print (4-At-Once-Filament-Swatch, 2026-11-30), captured at "running"
     total, by_slot = parse_tray_weights(load("print_weight_multi.json"))
-    assert set(by_slot) <= {"ams1_tray1", "ams1_tray2", "ams1_tray3", "ams1_tray4"}
-    assert abs(sum(by_slot.values()) - total) < 0.5
+    assert total == 6.9
+    assert by_slot == {"ams1_tray1": 1.42, "ams1_tray2": 2.07, "ams1_tray3": 1.82, "ams1_tray4": 1.59}
+    assert abs(sum(by_slot.values()) - total) < 0.05
 
 
 def test_live_single_tray_print_weight_has_no_split():
