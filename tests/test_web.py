@@ -202,3 +202,67 @@ def test_split_form_includes_external_spool(client, s):
     assert 'name="grams_external"' in client.get("/history").text
     client.post(f"/prints/{s.list_prints()[0].id}/split", data={"grams_ams1_tray1": "30", "grams_external": "20"})
     assert (s.get_spool(a).remaining_g, s.get_spool(e).remaining_g) == (970.0, 980.0)
+
+
+def test_spool_form_offers_known_brands_and_materials_as_dropdowns(client, s):
+    s.add_spool("eSun", "PLA+", "#000"); s.add_spool("Bambu", "PETG", "#000")
+    html = client.get("/spools").text
+    assert re.search(r'<select[^>]*name="brand"', html) and re.search(r'<select[^>]*name="material"', html)
+    assert '<option value="Bambu"' in html and '<option value="eSun"' in html
+    assert '<option value="PETG"' in html and '<option value="PLA+"' in html
+    assert 'name="brand_new"' in html and 'name="material_new"' in html
+
+
+def test_add_spool_with_a_new_brand_and_material(client, s):
+    s.add_spool("eSun", "PLA+", "#000")
+    client.post("/spools", data={"brand": "", "brand_new": "Polymaker", "material": "",
+                                 "material_new": "PETG-CF", "color_hex": "#112233", "start_g": "1000"})
+    sp = s.list_spools()[-1]
+    assert (sp.brand, sp.material) == ("Polymaker", "PETG-CF")
+    html = client.get("/spools").text
+    assert '<option value="Polymaker"' in html and '<option value="PETG-CF"' in html
+
+
+def test_typed_brand_matching_an_existing_one_reuses_its_spelling(client, s):
+    s.add_spool("eSun", "PLA+", "#000")
+    client.post("/spools", data={"brand": "", "brand_new": "ESUN", "material": "pla+",
+                                 "color_hex": "#112233", "start_g": "1000"})
+    sp = s.list_spools()[-1]
+    assert (sp.brand, sp.material) == ("eSun", "PLA+")
+
+
+def test_edit_form_preselects_the_spools_brand_and_material(client, s):
+    i = s.add_spool("eSun", "PLA+", "#000"); s.add_spool("Bambu", "PETG", "#000")
+    html = client.get("/spools").text
+    form = html[html.index(f'spools/{i}"'):]
+    form = form[:form.index("</form>")]
+    assert '<option value="eSun" selected' in form and '<option value="PLA+" selected' in form
+
+
+def test_edit_spool_with_a_new_brand(client, s):
+    i = s.add_spool("eSun", "PLA+", "#000")
+    client.post(f"/spools/{i}", data={"brand": "", "brand_new": "Sunlu", "material": "PLA+"})
+    assert s.get_spool(i).brand == "Sunlu"
+
+
+def test_new_spool_form_is_a_dialog_behind_a_button(client, s):
+    html = client.get("/spools").text
+    assert re.search(r'<dialog[^>]*id="new"', html)
+    assert re.search(r'<button[^>]*data-open="new"[^>]*>\s*New spool', html)
+    assert html.index("</dialog>") > html.index('name="start_g"') > html.index('<dialog')
+
+
+def test_new_spool_dialog_opens_itself_when_coming_from_a_tray(client):
+    assert re.search(r'<dialog[^>]*data-autoopen', client.get("/spools?for_slot=ams1_tray2").text)
+    assert not re.search(r'<dialog[^>]*data-autoopen', client.get("/spools").text)
+
+
+def test_spools_page_has_view_filter_and_sort_controls(client, s):
+    a = s.add_spool("eSun", "PLA+", "#000", remaining_g=300); s.add_spool("Bambu", "PETG", "#000")
+    on_tray(s, "ams1_tray1", tray(), False); assign(s, "ams1_tray1", a)
+    html = client.get("/spools").text
+    for name in ("view", "f_brand", "f_material", "f_where", "sort"):
+        assert f'name="{name}"' in html
+    assert 'value="table"' in html and 'value="cards"' in html
+    assert re.search(rf'data-id="{a}"[^>]*data-brand="eSun"[^>]*data-material="PLA\+"'
+                     rf'[^>]*data-where="tray"[^>]*data-grams="300"', html)

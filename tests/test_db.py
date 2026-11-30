@@ -105,3 +105,32 @@ def test_note_split_remembers_first_and_reports_changes():
     assert s.note_split(p, {"ams1_tray4": 263.67}) == "same"
     assert s.note_split(p, {"external": 263.67}) == "changed"
     assert s.get_print(p).split == {"ams1_tray4": 263.67}
+
+
+def test_known_values_lists_used_brands_and_materials_once():
+    s = Store(":memory:")
+    s.add_spool("eSun", "PLA+", "#000"); s.add_spool("Bambu", "PLA", "#000")
+    s.add_spool("esun", "PETG", "#000"); old = s.add_spool("Sunlu", "ASA", "#000"); s.archive(old)
+    assert s.known_values("brand") == ["Bambu", "eSun", "Sunlu"]
+    assert s.known_values("material") == ["ASA", "PETG", "PLA", "PLA+"]
+
+
+def test_known_materials_include_what_the_printer_reports():
+    s = Store(":memory:")
+    sl = s.get_slot("ams1_tray2"); sl.material = "PETG-CF"; s.save_slot(sl)
+    assert s.known_values("material") == ["PETG-CF"]
+    assert s.known_values("brand") == []
+
+
+def test_known_values_rejects_other_fields():
+    import pytest
+    with pytest.raises(ValueError):
+        Store(":memory:").known_values("serial")
+
+
+def test_canonical_reuses_existing_spelling():
+    s = Store(":memory:")
+    s.add_spool("eSun", "PLA+", "#000")
+    assert s.canonical("brand", "  ESUN ") == "eSun"
+    assert s.canonical("material", "pla+") == "PLA+"
+    assert s.canonical("brand", "Polymaker") == "Polymaker"

@@ -1,38 +1,91 @@
 {% extends "base.html" %}
 {% set here = "spools" %}
 {% block title %}Spools{% endblock %}
+
+{% macro choice(id, name, label, values, current="") %}
+  <label for="{{ id }}">{{ label }}</label>
+  <div class="choice">
+    <select id="{{ id }}" name="{{ name }}" required>
+      {% if not current %}<option value="" disabled selected>Choose…</option>{% endif %}
+      {% for v in values %}<option value="{{ v }}"{% if v == current %} selected{% endif %}>{{ v }}</option>
+      {% endfor %}<option value="{{ NEW }}"{% if not values %} selected{% endif %}>+ Add new…</option>
+    </select>
+    <input type="text" name="{{ name }}_new" aria-label="New {{ label | lower }}" placeholder="New {{ label | lower }}">
+  </div>
+{% endmacro %}
+
 {% block body %}
 <h1>Spools</h1>
 
-<div class="card" id="new">
-  <h2 style="margin-top:0">New spool{% if for_slot %} for {{ slot_label(for_slot) }}{% endif %}</h2>
+<button type="button" class="primary wide center" data-open="new">New spool</button>
+
+<dialog id="new"{% if for_slot %} data-autoopen{% endif %}>
+  <div class="row">
+    <h2 class="grow" style="margin:0">New spool{% if for_slot %} for {{ slot_label(for_slot) }}{% endif %}</h2>
+    <button type="button" data-close aria-label="Close">✕</button>
+  </div>
   <form method="post" action="{{ root }}spools">
     {% if for_slot %}<input type="hidden" name="for_slot" value="{{ for_slot }}">{% endif %}
     {% if held %}
       <label class="check"><input type="checkbox" name="apply_held" value="on" checked>
         Apply {{ held | sum(attribute="grams") | grams }} waiting from earlier prints to this spool</label>
     {% endif %}
-    <label for="brand">Brand</label><input type="text" id="brand" name="brand" required>
-    <label for="material">Material</label><input type="text" id="material" name="material" placeholder="PLA, PETG…" required>
+    {{ choice("brand", "brand", "Brand", brands) }}
+    {{ choice("material", "material", "Material", materials) }}
     <label for="color_hex">Colour</label><input type="color" id="color_hex" name="color_hex" value="#000000">
     <label for="start_g">Labelled weight (g)</label><input type="number" id="start_g" name="start_g" value="1000" min="0" step="1">
     <label for="remaining_g">Part used? Grams left (scale weight minus empty reel)</label>
     <input type="number" id="remaining_g" name="remaining_g" min="0" step="1" placeholder="leave blank for a full spool">
     <div class="actions"><button class="primary" type="submit">Add spool</button></div>
   </form>
-</div>
+</dialog>
 
+{% if spools %}
+<div class="controls" id="controls">
+  <div class="seg" role="radiogroup" aria-label="View">
+    <label><input type="radio" name="view" value="cards" checked><span>Cards</span></label>
+    <label><input type="radio" name="view" value="table"><span>Table</span></label>
+  </div>
+  <select name="f_brand" aria-label="Brand">
+    <option value="">All brands</option>
+    {% for v in spools | map(attribute="brand") | unique | sort %}<option value="{{ v }}">{{ v }}</option>{% endfor %}
+  </select>
+  <select name="f_material" aria-label="Material">
+    <option value="">All materials</option>
+    {% for v in spools | map(attribute="material") | unique | sort %}<option value="{{ v }}">{{ v }}</option>{% endfor %}
+  </select>
+  <select name="f_where" aria-label="Where">
+    <option value="">Anywhere</option>
+    <option value="tray">In a tray</option>
+    <option value="storage">In storage</option>
+  </select>
+  <select name="sort" aria-label="Sort">
+    <option value="oldest">Oldest first</option>
+    <option value="newest">Newest first</option>
+    <option value="least">Least left first</option>
+    <option value="most">Most left first</option>
+    <option value="brand">Brand A–Z</option>
+    <option value="material">Material A–Z</option>
+  </select>
+</div>
+<div class="row"><p class="muted grow" id="count" aria-live="polite"></p>
+  <button type="button" id="showall" hidden>Show all</button></div>
+{% endif %}
+
+<div class="spools" id="list">
+  <div class="thead muted"><span></span><span>Spool</span><span>Where</span><span class="r">Left</span></div>
 {% for sp in spools %}
-  <div class="card">
-    <div class="row">
+  <div class="card spool" data-id="{{ sp.id }}" data-brand="{{ sp.brand }}" data-material="{{ sp.material }}" data-where="{{ 'tray' if sp.id in in_slot else 'storage' }}" data-grams="{{ sp.remaining_g | round | int }}">
+    <div class="row head">
       <div class="swatch" style="background: {{ sp.color_hex }}"></div>
       <div class="grow">
-        <div>{{ sp.brand }} {{ sp.material }} {% if sp.serial %}<span class="tag">(tag)</span>{% endif %}</div>
-        <div class="muted">{{ slot_label(in_slot[sp.id]) if sp.id in in_slot else "in storage" }}</div>
+        <div class="name">{{ sp.brand }} {{ sp.material }} {% if sp.serial %}<span class="tag">(tag)</span>{% endif %}</div>
+        <div class="muted where">{{ slot_label(in_slot[sp.id]) if sp.id in in_slot else "in storage" }}</div>
         {% if sp.overdrawn %}<div class="alert">Overdrawn: check the weight</div>{% endif %}
       </div>
       <span class="grams">{{ sp.remaining_g | grams }}</span>
     </div>
+    <div class="more">
     <details>
       <summary>Re-weigh</summary>
       <form method="post" action="{{ root }}spools/{{ sp.id }}/reweigh">
@@ -46,8 +99,8 @@
     <details>
       <summary>Edit</summary>
       <form method="post" action="{{ root }}spools/{{ sp.id }}">
-        <label>Brand</label><input type="text" name="brand" value="{{ sp.brand }}">
-        <label>Material</label><input type="text" name="material" value="{{ sp.material }}">
+        {{ choice("brand_" ~ sp.id, "brand", "Brand", brands, sp.brand) }}
+        {{ choice("material_" ~ sp.id, "material", "Material", materials, sp.material) }}
         <label>Colour</label><input type="color" name="color_hex" value="{{ sp.color_hex if sp.color_hex | length == 7 else '#000000' }}">
         <label>Grams left</label><input type="number" name="remaining_g" min="0" step="1" value="{{ sp.remaining_g | round | int }}">
         <div class="actions"><button class="primary" type="submit">Save</button></div>
@@ -56,8 +109,88 @@
         <button type="submit">Archive (empty)</button>
       </form>
     </details>
+    </div>
   </div>
 {% else %}
   <p class="muted">No spools yet.</p>
 {% endfor %}
+  <p class="muted" id="none" hidden>No spools match these filters.</p>
+</div>
+
+<script>
+(function () {
+  // Brand / material: show the text box only when "+ Add new…" is picked.
+  document.querySelectorAll(".choice").forEach(function (box) {
+    var sel = box.querySelector("select"), txt = box.querySelector("input");
+    function sync() {
+      var isNew = sel.value === "{{ NEW }}";
+      txt.hidden = !isNew; txt.required = isNew;
+      if (isNew && document.activeElement === sel) txt.focus();
+    }
+    sel.addEventListener("change", sync); sync();
+  });
+
+  // New spool dialog.
+  var dlg = document.getElementById("new");
+  document.querySelectorAll("[data-open=new]").forEach(function (b) {
+    b.addEventListener("click", function () { dlg.showModal(); });
+  });
+  dlg.querySelector("[data-close]").addEventListener("click", function () { dlg.close(); });
+  dlg.addEventListener("click", function (e) { if (e.target === dlg) dlg.close(); });
+  if (dlg.hasAttribute("data-autoopen") || location.hash === "#new") dlg.showModal();
+
+  // View, filters and sort, remembered on this phone.
+  var controls = document.getElementById("controls");
+  if (!controls) return;
+  var list = document.getElementById("list"), KEY = "filament-spools-view";
+  var rows = Array.prototype.slice.call(list.querySelectorAll(".spool"));
+  var el = function (n) { return controls.querySelector("[name=" + n + "]"); };
+  var cmp = {
+    oldest: function (a, b) { return a.dataset.id - b.dataset.id; },
+    newest: function (a, b) { return b.dataset.id - a.dataset.id; },
+    least: function (a, b) { return a.dataset.grams - b.dataset.grams; },
+    most: function (a, b) { return b.dataset.grams - a.dataset.grams; },
+    brand: function (a, b) { return (a.dataset.brand + " " + a.dataset.material).localeCompare(b.dataset.brand + " " + b.dataset.material, undefined, {sensitivity: "base"}); },
+    material: function (a, b) { return (a.dataset.material + " " + a.dataset.brand).localeCompare(b.dataset.material + " " + b.dataset.brand, undefined, {sensitivity: "base"}); }
+  };
+  function state() {
+    return { view: controls.querySelector("[name=view]:checked").value, f_brand: el("f_brand").value,
+             f_material: el("f_material").value, f_where: el("f_where").value, sort: el("sort").value };
+  }
+  function apply() {
+    var s = state(), shown = 0;
+    try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {}
+    list.classList.toggle("table", s.view === "table");
+    rows.slice().sort(cmp[s.sort] || cmp.oldest).forEach(function (r) {
+      var ok = (!s.f_brand || r.dataset.brand === s.f_brand) && (!s.f_material || r.dataset.material === s.f_material)
+        && (!s.f_where || r.dataset.where === s.f_where);
+      r.hidden = !ok; if (ok) shown++;
+      list.insertBefore(r, document.getElementById("none"));
+    });
+    document.getElementById("none").hidden = shown > 0;
+    document.getElementById("showall").hidden = shown === rows.length;
+    document.getElementById("count").textContent = shown === rows.length
+      ? rows.length + (rows.length === 1 ? " spool" : " spools") : shown + " of " + rows.length + " spools";
+  }
+  try {
+    var saved = JSON.parse(localStorage.getItem(KEY) || "{}");
+    ["f_brand", "f_material", "f_where", "sort"].forEach(function (n) {
+      if (saved[n] !== undefined && el(n).querySelector('option[value="' + CSS.escape(saved[n]) + '"]')) el(n).value = saved[n];
+    });
+    var v = controls.querySelector('[name=view][value="' + saved.view + '"]'); if (v) v.checked = true;
+  } catch (e) {}
+  controls.addEventListener("change", apply);
+  document.getElementById("showall").addEventListener("click", function () {
+    ["f_brand", "f_material", "f_where"].forEach(function (n) { el(n).value = ""; });
+    apply();
+  });
+  // Table view: tap a row to open its re-weigh and edit controls.
+  rows.forEach(function (r) {
+    r.querySelector(".head").addEventListener("click", function () {
+      if (list.classList.contains("table")) r.classList.toggle("open");
+    });
+  });
+  apply();
+})();
+</script>
 {% endblock %}

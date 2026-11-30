@@ -15,6 +15,7 @@ from app.db import SLOTS, Store
 from app.tracker import assign, pick_list, resolve_runout, split_print
 
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+NEW = "+new"  # the "Add new" choice in a brand or material dropdown
 
 
 def slot_label(slot: str) -> str:
@@ -27,6 +28,7 @@ def grams(value) -> str:
 
 TEMPLATES.env.filters["grams"] = grams
 TEMPLATES.env.globals["slot_label"] = slot_label
+TEMPLATES.env.globals["NEW"] = NEW
 
 
 def _root(request: Request) -> str:
@@ -40,6 +42,13 @@ def _float(raw, default=None):
         return float(str(raw).strip())
     except (TypeError, ValueError):
         return default
+
+
+def _choice(store: Store, form, field: str) -> str:
+    """A brand or material from the dropdown, or the new value typed beside it, in its existing spelling."""
+    typed = str(form.get(f"{field}_new") or "").strip()
+    picked = str(form.get(field) or "").strip()
+    return store.canonical(field, typed or ("" if picked == NEW else picked))
 
 
 def create_app(store: Store, on_change: Callable[[], Awaitable]) -> FastAPI:
@@ -104,6 +113,7 @@ def create_app(store: Store, on_change: Callable[[], Awaitable]) -> FastAPI:
         in_slot = {s.spool_id: s.slot for s in store.list_slots() if s.spool_id is not None}
         for_slot = for_slot if for_slot in SLOTS else ""
         return page(request, "spools.html", spools=store.list_spools(), in_slot=in_slot,
+                    brands=store.known_values("brand"), materials=store.known_values("material"),
                     for_slot=for_slot, held=store.held_usage(for_slot) if for_slot else [])
 
     @app.post("/spools")
@@ -111,8 +121,8 @@ def create_app(store: Store, on_change: Callable[[], Awaitable]) -> FastAPI:
         form = await request.form()
         start = _float(form.get("start_g"), 1000.0)
         spool_id = store.add_spool(
-            str(form.get("brand") or "").strip() or "Unknown",
-            str(form.get("material") or "").strip() or "Unknown",
+            _choice(store, form, "brand") or "Unknown",
+            _choice(store, form, "material") or "Unknown",
             str(form.get("color_hex") or "#000000").strip(),
             start_g=start, remaining_g=_float(form.get("remaining_g")))
         for_slot = str(form.get("for_slot") or "")
@@ -125,7 +135,9 @@ def create_app(store: Store, on_change: Callable[[], Awaitable]) -> FastAPI:
     async def edit_spool(request: Request, spool_id: int):
         spool_or_404(spool_id)
         form = await request.form()
-        fields = {k: str(form.get(k)).strip() for k in ("brand", "material", "color_hex") if form.get(k)}
+        fields = {k: v for k in ("brand", "material") if (v := _choice(store, form, k))}
+        if form.get("color_hex"):
+            fields["color_hex"] = str(form.get("color_hex")).strip()
         store.update_spool(spool_id, **fields)
         remaining = _float(form.get("remaining_g"))
         if remaining is not None:

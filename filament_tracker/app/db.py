@@ -193,6 +193,31 @@ class Store:
         cols = ", ".join(f"{k} = ?" for k in fields_)
         self._write(f"UPDATE spools SET {cols} WHERE id = ?", (*fields_.values(), id))
 
+    def known_values(self, field) -> list[str]:
+        """Brands or materials already in use (archived spools too), one per spelling ignoring case.
+
+        Materials also include what the printer reports in its trays.
+        """
+        if field not in ("brand", "material"):
+            raise ValueError(f"no value list for {field!r}")
+        rows = self._all(f"SELECT {field} AS v FROM spools ORDER BY id")
+        if field == "material":
+            rows += self._all("SELECT material AS v FROM slots ORDER BY slot")
+        seen: dict[str, str] = {}
+        for r in rows:
+            v = (r["v"] or "").strip()
+            if v:
+                seen.setdefault(v.casefold(), v)
+        return sorted(seen.values(), key=str.casefold)
+
+    def canonical(self, field, value) -> str:
+        """The existing spelling of a brand or material typed in another case, else the value as typed."""
+        value = (value or "").strip()
+        for known in self.known_values(field):
+            if known.casefold() == value.casefold():
+                return known
+        return value
+
     def adjust_remaining(self, spool_id, delta_g):
         """Subtract delta_g (may be negative to give grams back); clamps at 0."""
         with self._lock, self._db:
