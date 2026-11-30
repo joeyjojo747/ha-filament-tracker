@@ -1,0 +1,10 @@
+{
+  "entity_id": "sensor.p1s_01p00a450601013_print_weight",
+  "state": "263.67",
+  "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "g",
+    "device_class": "weight",
+    "friendly_name": "P1S_R2D2 Print weight"
+  }
+}

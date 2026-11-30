@@ -1,0 +1,21 @@
+{
+  "entity_id": "sensor.p1s_01p00a450601013_print_status",
+  "state": "finish",
+  "attributes": {
+    "options": [
+      "failed",
+      "finish",
+      "idle",
+      "init",
+      "offline",
+      "pause",
+      "prepare",
+      "running",
+      "slicing",
+      "unknown",
+      "offline"
+    ],
+    "device_class": "enum",
+    "friendly_name": "P1S_R2D2 Print status"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "entity_id": "binary_sensor.p1s_01p00a450601013_externalspool_active",
+  "state": "off",
+  "attributes": {
+    "device_class": "running",
+    "icon": "mdi:check",
+    "friendly_name": "P1S_R2D2_ExternalSpool Active"
+  }
+}

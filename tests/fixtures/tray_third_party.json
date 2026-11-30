@@ -1,0 +1,34 @@
+{
+  "entity_id": "sensor.p1s_01p00a450601013_ams_1_tray_3",
+  "state": "Siddament PETG Overhang Tuned",
+  "attributes": {
+    "slot": 3,
+    "filament_diameter": null,
+    "remaining_weight_g": null,
+    "active": false,
+    "bed_temp": "0",
+    "color": "#F72323FF",
+    "cols": [
+      "#F72323FF"
+    ],
+    "ctype": 0,
+    "dry_temp": "0",
+    "dry_time": "0",
+    "empty": false,
+    "unknown": false,
+    "state": 3,
+    "filament_id": "P0e8c370",
+    "k_value": 0.01999999955296,
+    "tray_weight": "0",
+    "name": "Siddament PETG Overhang Tuned",
+    "nozzle_temp_min": "220",
+    "nozzle_temp_max": "270",
+    "remain": -1,
+    "remain_enabled": true,
+    "tag_uid": "0000000000000000",
+    "tray_uuid": "00000000000000000000000000000000",
+    "type": "PETG",
+    "icon": "mdi:printer-3d-nozzle",
+    "friendly_name": "P1S_R2D2_AMS_1 Tray 3"
+  }
+}

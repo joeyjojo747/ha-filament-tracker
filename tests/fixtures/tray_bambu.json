@@ -1,0 +1,34 @@
+{
+  "entity_id": "sensor.p1s_01p00a450601013_ams_1_tray_1",
+  "state": "Bambu PETG Basic",
+  "attributes": {
+    "slot": 1,
+    "filament_diameter": 1.75,
+    "remaining_weight_g": null,
+    "active": false,
+    "bed_temp": "0",
+    "color": "#000000FF",
+    "cols": [
+      "#000000FF"
+    ],
+    "ctype": 0,
+    "dry_temp": "65",
+    "dry_time": "8",
+    "empty": false,
+    "unknown": false,
+    "state": 3,
+    "filament_id": "GFG00",
+    "k_value": 0.03999999910593,
+    "tray_weight": "1000",
+    "name": "Bambu PETG Basic",
+    "nozzle_temp_min": "230",
+    "nozzle_temp_max": "260",
+    "remain": 95,
+    "remain_enabled": true,
+    "tag_uid": "82A632ED00000100",
+    "tray_uuid": "77A555589B2944F082AD1BABAB817CCE",
+    "type": "PETG",
+    "icon": "mdi:printer-3d-nozzle",
+    "friendly_name": "P1S_R2D2_AMS_1 Tray 1"
+  }
+}

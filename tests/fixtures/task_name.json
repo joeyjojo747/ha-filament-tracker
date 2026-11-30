@@ -1,0 +1,9 @@
+{
+  "entity_id": "sensor.p1s_01p00a450601013_task_name",
+  "state": "skimmer_lid_v7",
+  "attributes": {
+    "ams_mapping": [],
+    "icon": "mdi:file",
+    "friendly_name": "P1S_R2D2 Task name"
+  }
+}

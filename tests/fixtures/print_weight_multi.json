@@ -1,0 +1,13 @@
+{
+  "_provisional": "Hand-written 2026-11-30. Replace with a real capture after a two-colour print. Key form 'AMS 1 Tray N' is assumed, not observed.",
+  "entity_id": "sensor.p1s_01p00a450601013_print_weight",
+  "state": "50.0",
+  "attributes": {
+    "AMS 1 Tray 1": 30.0,
+    "AMS 1 Tray 3": 20.0,
+    "state_class": "measurement",
+    "unit_of_measurement": "g",
+    "device_class": "weight",
+    "friendly_name": "P1S_R2D2 Print weight"
+  }
+}

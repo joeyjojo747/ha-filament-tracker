@@ -1,0 +1,19 @@
+{
+  "_provisional": "Hand-written 2026-11-30. Replace with a real capture of an empty tray (pull a spool, then run capture_fixtures.py save tray_empty=sensor.p1s_01p00a450601013_ams_1_tray_N).",
+  "entity_id": "sensor.p1s_01p00a450601013_ams_1_tray_4",
+  "state": "Empty",
+  "attributes": {
+    "slot": 4,
+    "active": false,
+    "color": "#00000000",
+    "cols": [],
+    "empty": true,
+    "name": "Empty",
+    "remain": -1,
+    "tag_uid": "0000000000000000",
+    "tray_uuid": "00000000000000000000000000000000",
+    "type": "",
+    "icon": "mdi:printer-3d-nozzle",
+    "friendly_name": "P1S_R2D2_AMS_1 Tray 4"
+  }
+}

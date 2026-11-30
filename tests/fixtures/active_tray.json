@@ -1,0 +1,7 @@
+{
+  "entity_id": "sensor.p1s_01p00a450601013_active_tray",
+  "state": "none",
+  "attributes": {
+    "friendly_name": "P1S_R2D2 Active tray"
+  }
+}

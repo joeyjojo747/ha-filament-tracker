@@ -1,0 +1,29 @@
+{
+  "entity_id": "sensor.p1s_01p00a450601013_externalspool_external_spool",
+  "state": "Generic PLA",
+  "attributes": {
+    "active": false,
+    "bed_temp": "0",
+    "color": "#FFFFFFFF",
+    "cols": [],
+    "ctype": 0,
+    "dry_temp": "0",
+    "dry_time": "0",
+    "empty": false,
+    "unknown": false,
+    "state": 8,
+    "filament_id": "GFL99",
+    "k_value": 0.019999999552965164,
+    "tray_weight": "0",
+    "name": "Generic PLA",
+    "nozzle_temp_min": "190",
+    "nozzle_temp_max": "240",
+    "remain": -1,
+    "remain_enabled": false,
+    "tag_uid": "0000000000000000",
+    "tray_uuid": "00000000000000000000000000000000",
+    "type": "PLA",
+    "icon": "mdi:printer-3d-nozzle",
+    "friendly_name": "P1S_R2D2_ExternalSpool External spool"
+  }
+}

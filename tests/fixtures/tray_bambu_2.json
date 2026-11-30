@@ -1,0 +1,34 @@
+{
+  "entity_id": "sensor.p1s_01p00a450601013_ams_1_tray_2",
+  "state": "Bambu PLA Basic",
+  "attributes": {
+    "slot": 2,
+    "filament_diameter": 1.75,
+    "remaining_weight_g": null,
+    "active": false,
+    "bed_temp": "0",
+    "color": "#0A2989FF",
+    "cols": [
+      "#0A2989FF"
+    ],
+    "ctype": 0,
+    "dry_temp": "55",
+    "dry_time": "8",
+    "empty": false,
+    "unknown": false,
+    "state": 3,
+    "filament_id": "GFA00",
+    "k_value": 0.01999999955296,
+    "tray_weight": "1000",
+    "name": "Bambu PLA Basic",
+    "nozzle_temp_min": "190",
+    "nozzle_temp_max": "230",
+    "remain": 65,
+    "remain_enabled": true,
+    "tag_uid": "EC23B90000000100",
+    "tray_uuid": "D3787535937D40638E62785C53F1DD2A",
+    "type": "PLA",
+    "icon": "mdi:printer-3d-nozzle",
+    "friendly_name": "P1S_R2D2_AMS_1 Tray 2"
+  }
+}
