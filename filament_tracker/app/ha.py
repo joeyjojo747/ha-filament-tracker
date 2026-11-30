@@ -46,7 +46,7 @@ class Config:
             print_weight_entity=o["print_weight_entity"],
             task_name_entity=o["task_name_entity"],
             notify_service=service,
-            panel_url=o.get("panel_url") or "/hassio/ingress/local_filament_tracker",
+            panel_url=str(o.get("panel_url") or "").strip(),  # "" = ask the Supervisor
         )
 
     def all_entities(self) -> list[str]:
@@ -72,6 +72,29 @@ def notification_for(action: Action, store: Store) -> tuple[str, str, str] | Non
         return ("Print needs splitting", f"{name}: enter grams per tray.",
                 f"filament_ask_split_{action.print_id}")
     return None
+
+
+def panel_url_from_self_info(body: dict) -> str | None:
+    """The sidebar page of this app, from Supervisor's GET /addons/self/info reply.
+
+    The slug depends on where the app was installed from (local_..., or a hash of the
+    repository), so it is read at start-up rather than fixed in the options.
+    """
+    if not isinstance(body, dict) or body.get("result") != "ok":
+        return None
+    slug = (body.get("data") or {}).get("slug")
+    return f"/hassio/ingress/{slug}" if slug else None
+
+
+async def fetch_panel_url(token: str, url: str = "http://supervisor/addons/self/info") -> str | None:
+    try:
+        async with aiohttp.ClientSession(headers={"Authorization": f"Bearer {token}"}) as session:
+            async with session.get(url) as resp:
+                if resp.status >= 400:
+                    return None
+                return panel_url_from_self_info(await resp.json(content_type=None))
+    except Exception:
+        return None
 
 
 def _number(state: dict) -> float | None:

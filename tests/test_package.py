@@ -4,7 +4,7 @@ from pathlib import Path
 
 from app.ha import Config
 
-ROOT = Path(__file__).parent.parent
+ROOT = Path(__file__).parent.parent / "filament_tracker"
 
 
 def _block(text, name):
@@ -15,7 +15,8 @@ def _block(text, name):
 def test_config_yaml_options_load_into_config(tmp_path):
     text = (ROOT / "config.yaml").read_text()
     options, schema = _block(text, "options"), _block(text, "schema")
-    assert set(options) | {"notify_service"} == set(schema)
+    assert set(options) | {"notify_service", "panel_url"} == set(schema)
+    assert schema["panel_url"] == "str?"                # optional: read from the Supervisor
     assert "notify_service" not in options            # required, no default
     path = tmp_path / "options.json"
     path.write_text(json.dumps({**options, "notify_service": "mobile_app_x"}))

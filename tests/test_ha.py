@@ -289,3 +289,40 @@ async def test_failed_first_resync_does_not_stop_the_app(s, fake, cfg):
     fake.get_states = flaky
     await Runner(s, fake, cfg).start()
     assert "subscribe" in fake.calls
+
+
+# -- the page a notification opens -------------------------------------------------
+
+def test_panel_url_left_empty_in_options_stays_empty(tmp_path):
+    opts = {f"{k}_entity": "x" for k in TRAYS} | {
+        "print_status_entity": "ps", "print_progress_entity": "pp", "print_weight_entity": "pw",
+        "task_name_entity": "tn", "notify_service": "mobile_app_phone"}
+    path = tmp_path / "options.json"; path.write_text(json.dumps(opts))
+    assert Config.load(str(path)).panel_url == ""
+
+
+def test_panel_url_from_self_info_uses_the_installed_slug():
+    from app.ha import panel_url_from_self_info
+    body = {"result": "ok", "data": {"slug": "a1b2c3d4_filament_tracker", "ingress_url": "/api/x/"}}
+    assert panel_url_from_self_info(body) == "/hassio/ingress/a1b2c3d4_filament_tracker"
+    assert panel_url_from_self_info({"result": "error", "message": "no"}) is None
+    assert panel_url_from_self_info({}) is None
+
+
+async def test_fetch_panel_url_reads_supervisor_self_info():
+    from app.ha import fetch_panel_url
+
+    async def info(request):
+        assert request.headers["Authorization"] == "Bearer T"
+        return web.json_response({"result": "ok", "data": {"slug": "abc_filament_tracker"}})
+
+    app = web.Application()
+    app.router.add_get("/addons/self/info", info)
+    srv = TestServer(app)
+    await srv.start_server()
+    try:
+        assert await fetch_panel_url("T", str(srv.make_url("/addons/self/info"))) == \
+            "/hassio/ingress/abc_filament_tracker"
+        assert await fetch_panel_url("T", str(srv.make_url("/nope"))) is None
+    finally:
+        await srv.close()

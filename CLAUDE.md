@@ -23,7 +23,8 @@ The design is approved. Do not reopen its decisions. If the plan and the live sy
 
 - Follow the plan task by task, in order. Each task: write the failing tests, see them fail, implement, see them pass, commit.
 - One commit per task, using the commit message the task gives.
-- Keep the core pure. `app/bambu.py`, `app/db.py` and `app/tracker.py` take plain values and a `Store`; they import nothing from `ha.py`, `web.py` or `publish.py`. All behaviour is tested there without Home Assistant.
+- The app lives in `filament_tracker/` (a Home Assistant app repository: `repository.yaml` at the root, CI in `.github/workflows/build.yaml` publishes the image; bump `version` in `filament_tracker/config.yaml` to release). Tests stay in `tests/` at the root.
+- Keep the core pure. `filament_tracker/app/bambu.py`, `db.py` and `tracker.py` take plain values and a `Store`; they import nothing from `ha.py`, `web.py` or `publish.py`. All behaviour is tested there without Home Assistant.
 - Parser code is written against the captured fixtures in `tests/fixtures/`, never against assumed attribute names.
 - Stop and ask the owner at these points, and nowhere else unless blocked:
   - Task 1 Step 1: the fixtures must exist before any parser code.
@@ -35,13 +36,13 @@ The design is approved. Do not reopen its decisions. If the plan and the live sy
 
 ```bash
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -r requirements.txt -r requirements-dev.txt
+pip install -r filament_tracker/requirements.txt -r requirements-dev.txt
 pytest -v                      # everything
 pytest tests/test_tracker_prints.py -v
 python -m app.main             # only works inside Home Assistant (needs SUPERVISOR_TOKEN)
 ```
 
-`requirements.txt`: fastapi, uvicorn, jinja2, python-multipart, aiohttp, aiomqtt.
+`filament_tracker/requirements.txt`: fastapi, uvicorn, jinja2, python-multipart, aiohttp, aiomqtt.
 `requirements-dev.txt`: pytest, pytest-asyncio, httpx.
 
 ## The owner's setup

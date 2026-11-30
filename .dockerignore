@@ -1,9 +1,0 @@
-.venv
-.git
-.superpowers
-.env
-tests
-docs
-scripts
-__pycache__
-*.db

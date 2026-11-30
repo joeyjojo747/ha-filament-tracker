@@ -12,7 +12,7 @@ import os
 import uvicorn
 
 from app.db import Store
-from app.ha import HA, Config, Runner
+from app.ha import HA, Config, Runner, fetch_panel_url
 from app.publish import MqttLink, Publisher, fetch_mqtt_settings
 from app.web import create_app
 
@@ -24,6 +24,9 @@ async def run() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     token = os.environ["SUPERVISOR_TOKEN"]
     cfg = Config.load("/data/options.json")
+    if not cfg.panel_url:
+        cfg.panel_url = await fetch_panel_url(token) or "/"
+    log.info("notifications open %s", cfg.panel_url)
     store = Store("/data/filament.db")
     ha = HA(token)
     runner = Runner(store, ha, cfg)

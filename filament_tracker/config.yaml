@@ -1,7 +1,9 @@
 name: Filament Tracker
 version: "0.1.0"
 slug: filament_tracker
-description: Tracks the grams left on every filament spool in the P1S AMS, any brand.
+image: ghcr.io/joeyjojo747/filament-tracker
+description: Tracks the grams left on every filament spool in a Bambu Lab AMS, any brand.
+url: https://github.com/joeyjojo747/ha-filament-tracker
 arch:
   - aarch64
   - amd64
@@ -23,7 +25,6 @@ options:
   print_progress_entity: sensor.p1s_01p00a450601013_print_progress
   print_weight_entity: sensor.p1s_01p00a450601013_print_weight
   task_name_entity: sensor.p1s_01p00a450601013_task_name
-  panel_url: /hassio/ingress/local_filament_tracker
 schema:
   ams1_tray1_entity: str
   ams1_tray2_entity: str
@@ -35,4 +36,4 @@ schema:
   print_weight_entity: str
   task_name_entity: str
   notify_service: str
-  panel_url: str
+  panel_url: str?
