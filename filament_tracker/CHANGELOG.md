@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0
+
+- New spool is a button that opens the form in a pop-up, instead of sitting above the list.
+- Brand and material are dropdowns of the ones you have used, with "+ Add new…" for a new one.
+  Typing an existing one in different capitals (ESUN) reuses its spelling (eSun).
+- Spools page: switch between cards and a compact table, filter by brand, material and
+  tray or storage, and sort by grams left, age, brand or material. Your choices are remembered.
+
 ## 0.1.1
 
 - A Bambu spool seen for the first time starts at the AMS's estimate of what is left
