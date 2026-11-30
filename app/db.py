@@ -183,12 +183,27 @@ class Store:
     def adjust_remaining(self, spool_id, delta_g):
         """Subtract delta_g (may be negative to give grams back); clamps at 0."""
         with self._lock, self._db:
-            row = self._db.execute("SELECT remaining_g FROM spools WHERE id = ?", (spool_id,)).fetchone()
-            new = row["remaining_g"] - float(delta_g)
-            if new < 0:
-                self._db.execute("UPDATE spools SET remaining_g = 0, overdrawn = 1 WHERE id = ?", (spool_id,))
-            else:
-                self._db.execute("UPDATE spools SET remaining_g = ? WHERE id = ?", (new, spool_id))
+            self._adjust(spool_id, delta_g)
+
+    def _adjust(self, spool_id, delta_g):
+        # caller holds the lock and the transaction
+        row = self._db.execute("SELECT remaining_g FROM spools WHERE id = ?", (spool_id,)).fetchone()
+        new = row["remaining_g"] - float(delta_g)
+        if new < 0:
+            self._db.execute("UPDATE spools SET remaining_g = 0, overdrawn = 1 WHERE id = ?", (spool_id,))
+        else:
+            self._db.execute("UPDATE spools SET remaining_g = ? WHERE id = ?", (new, spool_id))
+
+    def _insert_usage(self, print_id, slot, spool_id, grams, estimated, state) -> int:
+        # caller holds the lock and the transaction
+        if state not in ("applied", "held"):
+            raise ValueError(state)
+        uid = self._db.execute(
+            "INSERT INTO usage (print_id, slot, spool_id, grams, estimated, state) VALUES (?, ?, ?, ?, ?, ?)",
+            (print_id, slot, spool_id, float(grams), int(bool(estimated)), state)).lastrowid
+        if state == "applied" and spool_id is not None:
+            self._adjust(spool_id, grams)
+        return uid
 
     # -- slots ---------------------------------------------------------------
     def get_slot(self, slot) -> Slot:
@@ -219,24 +234,55 @@ class Store:
     def set_progress(self, print_id, progress):
         self._write("UPDATE prints SET progress = ? WHERE id = ?", (float(progress), print_id))
 
-    def close_print(self, print_id, outcome, progress, ended_at, needs_split=False, review=False):
-        self._write(
-            "UPDATE prints SET outcome = ?, progress = ?, ended_at = ?, needs_split = ?, review = ? WHERE id = ?",
-            (outcome, float(progress), ended_at, int(needs_split), int(review), print_id))
+    def close_print(self, print_id, outcome, progress, ended_at, needs_split=False, review=False,
+                    usages=()) -> bool:
+        """Close an open print and write its usage in one transaction.
+
+        usages: (slot, spool_id, grams, estimated, state) tuples. Returns False, and
+        writes nothing, if the print was already closed (each print counts once).
+        """
+        with self._lock, self._db:
+            cur = self._db.execute(
+                "UPDATE prints SET outcome = ?, progress = ?, ended_at = ?, needs_split = ?, review = ? "
+                "WHERE id = ? AND ended_at IS NULL",
+                (outcome, float(progress), ended_at, int(needs_split), int(review), print_id))
+            if cur.rowcount == 0:
+                return False
+            for slot, spool_id, grams, estimated, state in usages:
+                self._insert_usage(print_id, slot, spool_id, grams, estimated, state)
+            return True
+
+    def record_split(self, print_id, usages) -> bool:
+        """Write usage for a print that needs splitting and clear the flag, once."""
+        with self._lock, self._db:
+            cur = self._db.execute(
+                "UPDATE prints SET needs_split = 0 WHERE id = ? AND needs_split = 1", (print_id,))
+            if cur.rowcount == 0:
+                return False
+            for slot, spool_id, grams, estimated, state in usages:
+                self._insert_usage(print_id, slot, spool_id, grams, estimated, state)
+            return True
+
+    def get_print(self, print_id) -> Print | None:
+        return _row(Print, self._one("SELECT * FROM prints WHERE id = ?", (print_id,)))
+
+    def set_print_flags(self, print_id, **flags):
+        bad = set(flags) - {"needs_split", "review"}
+        if bad:
+            raise ValueError(f"unknown print flags: {sorted(bad)}")
+        for k, v in flags.items():
+            self._write(f"UPDATE prints SET {k} = ? WHERE id = ?", (int(bool(v)), print_id))
 
     def list_prints(self, limit=50) -> list[Print]:
         return [_row(Print, r) for r in self._all("SELECT * FROM prints ORDER BY id DESC LIMIT ?", (limit,))]
 
     # -- usage ---------------------------------------------------------------
     def add_usage(self, print_id, slot, spool_id, grams, estimated, state) -> int:
-        if state not in ("applied", "held"):
-            raise ValueError(state)
-        uid = self._write(
-            "INSERT INTO usage (print_id, slot, spool_id, grams, estimated, state) VALUES (?, ?, ?, ?, ?, ?)",
-            (print_id, slot, spool_id, float(grams), int(bool(estimated)), state))
-        if state == "applied" and spool_id is not None:
-            self.adjust_remaining(spool_id, grams)
-        return uid
+        with self._lock, self._db:
+            return self._insert_usage(print_id, slot, spool_id, grams, estimated, state)
+
+    def usage_for_print(self, print_id) -> list[Usage]:
+        return [_row(Usage, r) for r in self._all("SELECT * FROM usage WHERE print_id = ? ORDER BY id", (print_id,))]
 
     def get_usage(self, usage_id) -> Usage | None:
         return _row(Usage, self._one("SELECT * FROM usage WHERE id = ?", (usage_id,)))
@@ -248,8 +294,10 @@ class Store:
         return [_row(Usage, r) for r in self._all(sql + " ORDER BY id", args)]
 
     def apply_usage(self, usage_id, spool_id):
-        u = self.get_usage(usage_id)
-        if u is None or u.state != "held":
-            return
-        self._write("UPDATE usage SET spool_id = ?, state = 'applied' WHERE id = ?", (spool_id, usage_id))
-        self.adjust_remaining(spool_id, u.grams)
+        with self._lock, self._db:
+            row = self._db.execute(
+                "SELECT grams FROM usage WHERE id = ? AND state = 'held'", (usage_id,)).fetchone()
+            if row is None:
+                return
+            self._db.execute("UPDATE usage SET spool_id = ?, state = 'applied' WHERE id = ?", (spool_id, usage_id))
+            self._adjust(spool_id, row["grams"])

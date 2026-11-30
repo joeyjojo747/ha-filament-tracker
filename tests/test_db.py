@@ -74,3 +74,26 @@ def test_data_survives_reopen(tmp_path):
     s2 = Store(path)
     assert s2.get_spool(i).brand == "A" and s2.open_print().job_key == "k"
     assert len(s2.list_slots()) == 5
+
+
+def test_close_print_writes_usage_atomically_and_only_once():
+    s = Store(":memory:"); i = s.add_spool("A", "PLA", "#000")
+    p = s.start_print("k", "x", "t0")
+    usage = [("ams1_tray1", i, 10.0, False, "applied"), ("ams1_tray2", None, 5.0, False, "held")]
+    assert s.close_print(p, "finished", 100, "t1", usages=usage) is True
+    assert s.close_print(p, "finished", 100, "t1", usages=usage) is False
+    assert s.get_spool(i).remaining_g == 990.0 and len(s.held_usage()) == 1
+
+
+def test_set_print_flags_and_get_print():
+    s = Store(":memory:"); p = s.start_print("k", "x", "t0")
+    s.close_print(p, "finished", 100, "t1", needs_split=True)
+    s.set_print_flags(p, needs_split=False, review=True)
+    pr = s.get_print(p)
+    assert (pr.needs_split, pr.review) == (False, True)
+
+
+def test_usage_for_print():
+    s = Store(":memory:"); p = s.start_print("k", "x", "t0")
+    u = s.add_usage(p, "ams1_tray1", None, 3.0, True, "held")
+    assert [x.id for x in s.usage_for_print(p)] == [u] and s.usage_for_print(p)[0].estimated is True

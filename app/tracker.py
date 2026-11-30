@@ -95,6 +95,9 @@ def assign(store: Store, slot: str, spool_id: int | None, apply_held: bool = Fal
     if spool_id is not None:
         _place(store, cur, spool_id)
     store.save_slot(cur)
+    if apply_held and spool_id is not None:
+        for u in store.held_usage(slot):
+            store.apply_usage(u.id, spool_id)
     return [Action("publish", slot=slot)]
 
 
@@ -131,3 +134,71 @@ def reconcile(store: Store, trays: dict[str, TrayState], printing: bool) -> list
     for slot, tray in trays.items():
         actions += on_tray(store, slot, tray, printing)
     return actions
+
+
+AMS_SLOTS = ("ams1_tray1", "ams1_tray2", "ams1_tray3", "ams1_tray4")
+
+
+def _usage_rows(store: Store, grams_by_slot: dict[str, float], estimated: bool) -> list[tuple]:
+    rows = []
+    for slot, grams in grams_by_slot.items():
+        if grams is None or grams <= 0:
+            continue
+        spool_id = store.get_slot(slot).spool_id
+        rows.append((slot, spool_id, float(grams), estimated, "applied" if spool_id is not None else "held"))
+    return rows
+
+
+def _whole_print_slot(store: Store, external_active: bool) -> str | None:
+    """The one slot a print without a per-tray split can only have used, or None."""
+    if external_active:
+        return EXTERNAL
+    loaded = [s.slot for s in store.list_slots()
+              if s.slot in AMS_SLOTS and (s.loaded or s.emptied_in_print)]
+    return loaded[0] if len(loaded) == 1 else None
+
+
+def on_print_status(store: Store, phase: str, task_name: str, progress: float,
+                    total_g: float | None, by_slot: dict[str, float] | None,
+                    external_active: bool, now: str) -> list[Action]:
+    open_ = store.open_print()
+    if phase == "active":
+        if open_ is None:
+            store.start_print(f"{task_name}|{now}", task_name, now)
+        return []
+    if phase not in ("finished", "failed") or open_ is None:
+        return []
+
+    failed = phase == "failed"
+    factor = max(0.0, min(float(progress or 0), 100.0)) / 100.0 if failed else 1.0
+
+    grams: dict[str, float] | None = None
+    if total_g:  # 0 or None means nothing usable was reported
+        if by_slot:
+            grams = dict(by_slot)
+        else:
+            only = _whole_print_slot(store, external_active)
+            if only is not None:
+                grams = {only: float(total_g)}
+
+    runout = [s.slot for s in store.list_slots() if s.emptied_in_print]
+    needs_split = grams is None
+    rows = [] if needs_split else _usage_rows(
+        store, {k: v * factor for k, v in grams.items()}, estimated=failed)
+
+    closed = store.close_print(open_.id, "failed" if failed else "finished", progress, now,
+                               needs_split=needs_split, review=bool(runout), usages=rows)
+    if not closed:
+        return []
+    actions = [Action("ask_runout", slot=slot) for slot in runout]
+    if needs_split:
+        actions.append(Action("ask_split", print_id=open_.id))
+    actions.append(Action("publish"))
+    return actions
+
+
+def split_print(store: Store, print_id: int, grams_by_slot: dict[str, float]) -> list[Action]:
+    """Grams typed in by the owner for a print that had no per-tray split. Used as entered."""
+    if store.record_split(print_id, _usage_rows(store, grams_by_slot, estimated=False)):
+        return [Action("publish")]
+    return []
