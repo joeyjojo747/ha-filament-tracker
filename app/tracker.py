@@ -165,9 +165,18 @@ def on_print_status(store: Store, phase: str, task_name: str, progress: float,
     if phase == "active":
         if open_ is None:
             store.start_print(f"{task_name}|{now}", task_name, now)
+        if by_slot:
+            on_print_weight(store, by_slot)
         return []
     if phase not in ("finished", "failed") or open_ is None:
         return []
+    if by_slot:
+        on_print_weight(store, by_slot)
+    open_ = store.get_print(open_.id)
+    if open_.split:
+        # the split seen while printing wins: the live attribute vanishes seconds after it appears
+        by_slot = open_.split
+        total_g = total_g or sum(by_slot.values())
 
     failed = phase == "failed"
     factor = max(0.0, min(float(progress or 0), 100.0)) / 100.0 if failed else 1.0
@@ -187,7 +196,7 @@ def on_print_status(store: Store, phase: str, task_name: str, progress: float,
         store, {k: v * factor for k, v in grams.items()}, estimated=failed)
 
     closed = store.close_print(open_.id, "failed" if failed else "finished", progress, now,
-                               needs_split=needs_split, review=bool(runout), usages=rows)
+                               needs_split=needs_split, review=bool(runout) or open_.review, usages=rows)
     if not closed:
         return []
     actions = [Action("ask_runout", slot=slot) for slot in runout]
@@ -195,6 +204,17 @@ def on_print_status(store: Store, phase: str, task_name: str, progress: float,
         actions.append(Action("ask_split", print_id=open_.id))
     actions.append(Action("publish"))
     return actions
+
+
+def on_print_weight(store: Store, by_slot: dict[str, float] | None) -> list[Action]:
+    """A per-tray split seen while printing. The first one is kept; a different one later
+    (e.g. a spool ran out and the AMS switched) flags the print for review."""
+    open_ = store.open_print()
+    if open_ is None or not by_slot:
+        return []
+    if store.note_split(open_.id, by_slot) == "changed":
+        store.set_print_flags(open_.id, review=True)
+    return []
 
 
 def split_print(store: Store, print_id: int, grams_by_slot: dict[str, float]) -> list[Action]:

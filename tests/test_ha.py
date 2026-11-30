@@ -263,3 +263,15 @@ async def test_real_client_subscribe_delivers_state_changes(server):
     finally:
         task.cancel()
         await ha.close()
+
+
+async def test_split_seen_mid_print_is_used_at_finish(s, fake, cfg):
+    fake.states[cfg.tray_entities["ams1_tray4"]] = load("tray_third_party_2.json")
+    r = await started(s, fake, cfg)
+    from app.tracker import assign as _assign
+    i = s.add_spool("Siddament", "PETG", "#FFFFFF"); _assign(s, "ams1_tray4", i)
+    await r.handle_state(cfg.print_status_entity, {"state": "prepare", "attributes": {}})
+    await r.handle_state(cfg.print_weight_entity, load("print_weight_split_tray4.json"))
+    fake.states[cfg.print_weight_entity] = load("print_weight_single.json")   # split gone again
+    await r.handle_state(cfg.print_status_entity, {"state": "finish", "attributes": {}})
+    assert s.get_spool(i).remaining_g == 1000.0 - 263.67

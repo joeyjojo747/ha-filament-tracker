@@ -1,7 +1,8 @@
 # Fixtures
 
 Captured from the live Home Assistant on 2026-11-30 with `scripts/capture_fixtures.py`
-(read-only `GET /api/states/...`).
+(read-only `GET /api/states/...`). Files with a `_source` key were rebuilt from Home Assistant's
+recorder history (read through HA-MCP, read-only) for the `skimmer_lid_v7` print on 2026-11-29.
 
 ## Entity ids
 
@@ -18,19 +19,17 @@ name `P1S_R2D2`. Only `sensor.p1s_r2d2_ams_1_status` uses the device name.
 | External spool active | `binary_sensor.p1s_01p00a450601013_externalspool_active` | `external_spool_active.json` |
 | Print status | `sensor.p1s_01p00a450601013_print_status` | `print_status.json` |
 | Print progress | `sensor.p1s_01p00a450601013_print_progress` | `print_progress.json` |
-| Print weight | `sensor.p1s_01p00a450601013_print_weight` | `print_weight_single.json` (see below) |
-| Task name | `sensor.p1s_01p00a450601013_task_name` | `task_name.json` |
+| Print weight | `sensor.p1s_01p00a450601013_print_weight` | `print_weight_single.json` (no split), `print_weight_split_tray4.json`, `print_weight_split_external.json` |
+| Task name | `sensor.p1s_01p00a450601013_task_name` | `task_name.json` (idle), `task_name_printing.json` |
 | Active tray | `sensor.p1s_01p00a450601013_active_tray` | `active_tray.json` |
 
 ## PROVISIONAL files: the app must not go into real use until these are real
 
 | File | Status |
 | --- | --- |
-| `print_weight_multi.json` | Hand-written. Per-tray keys `AMS 1 Tray N` are assumed (the parser matches `^AMS (\d+) Tray (\d+)$`, case-insensitive). Replace after a two-colour print from Bambu Studio. |
-| `tray_empty.json` | Hand-written. Assumes `empty: true` and an all-zero `tray_uuid`. Replace after pulling a spool. |
+| `print_weight_multi.json` | Hand-written two-tray split. The key form `AMS 1 Tray N` is now **confirmed** from real single-tray data; what is not yet seen is two keys at once. Replace after a two-colour print from Bambu Studio. |
 
-Each provisional file carries a `_provisional` key. Also still to capture: `task_name.json`
-again while a print is running (to see `ams_mapping` populated).
+`tray_empty.json` is now real (from history), replacing the hand-written one.
 
 Also seen: the AMS is an AMS 2 Pro, and `MQTT connection mode` is `bambu_cloud`.
 
@@ -53,3 +52,24 @@ Also seen: the AMS is an AMS 2 Pro, and `MQTT connection mode` is `bambu_cloud`.
   That print was single-tray, sent from Bambu Studio, and the spool **ran out mid-print** and
   was replaced by hand. So this is a real "total only" single-tray shape, but it does not show
   whether the split appears for multi-tray prints. Not yet confirmed.
+
+## Confirmed from Home Assistant history (2026-11-29, `skimmer_lid_v7`)
+
+- **The per-tray split exists but is fleeting.** `Print weight` gets `"AMS 1 Tray 4": 263.67`
+  when the print starts (12:08:13, status went `prepare` at 12:07:39) and the integration
+  re-publishes the state *without* it about 6 s later. Reading the sensor at the end of a print
+  therefore usually shows no split. **Change:** the tracker now remembers the first split seen
+  while a print is open (`prints.split_json`) and uses it at the end. A later split that differs
+  (17:08, `"External Spool": 263.67`, when tray 4 ran out) keeps the first one and flags the print
+  for review, as the spec asks for AMS switching.
+- **`External Spool` is a split key.** The parser maps it to slot `external`.
+- **Every 2 hours (even hours, on the hour) all printer entities go `unavailable` for ~6 s** and
+  come back. The split briefly reappears after each reconnect. Unavailable is ignored everywhere.
+- **`ams_mapping`** is `[{"ams": 0, "tray": 3}]` at print start (0-based) and `[]` after the next
+  reconnect. Not used: the split carries the same information.
+- **A real empty tray** has state `Empty`, `empty: true`, `type: "Empty"`, `tag_uid` and
+  `tray_uuid` empty strings, `color: "#00000000"`.
+- **Run-out sequence:** tray 4 went `Empty` at 17:08:03 while `running`; status went `pause` at
+  17:17; the owner reloaded (tray flapped loaded/empty five times 17:56-17:59 while feeding);
+  `running` again at 17:59:20. The external spool's `active` flag was on from 17:08 to 17:17.
+- **Status values seen:** `prepare`, `running`, `pause`, `finish`, plus `unavailable`.

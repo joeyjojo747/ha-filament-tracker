@@ -1,0 +1,12 @@
+{
+  "_source": "Real, from HA history 2026-11-29T12:08:13+11:00 (skimmer_lid_v7 start). The split attribute is gone ~6 s later.",
+  "entity_id": "sensor.p1s_01p00a450601013_print_weight",
+  "state": "263.67",
+  "attributes": {
+    "state_class": "measurement",
+    "AMS 1 Tray 4": 263.67,
+    "unit_of_measurement": "g",
+    "device_class": "weight",
+    "friendly_name": "P1S_R2D2 Print weight"
+  }
+}

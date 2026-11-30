@@ -1,6 +1,7 @@
 """SQLite store. All SQL lives here. Pure: no Home Assistant imports."""
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 from dataclasses import dataclass, fields
@@ -38,7 +39,8 @@ CREATE TABLE IF NOT EXISTS prints (
     outcome TEXT,
     progress REAL NOT NULL DEFAULT 0,
     needs_split INTEGER NOT NULL DEFAULT 0,
-    review INTEGER NOT NULL DEFAULT 0
+    review INTEGER NOT NULL DEFAULT 0,
+    split_json TEXT
 );
 CREATE TABLE IF NOT EXISTS usage (
     id INTEGER PRIMARY KEY,
@@ -88,6 +90,7 @@ class Print:
     progress: float
     needs_split: bool
     review: bool
+    split: dict | None = None  # first per-tray split seen while printing
 
 
 @dataclass
@@ -106,6 +109,9 @@ def _row(cls, row):
         return None
     vals = {}
     for f in fields(cls):
+        if f.name == "split":
+            vals["split"] = json.loads(row["split_json"]) if row["split_json"] else None
+            continue
         v = row[f.name]
         if f.type in ("bool", "bool | None") and v is not None:
             v = bool(v)
@@ -262,6 +268,23 @@ class Store:
             for slot, spool_id, grams, estimated, state in usages:
                 self._insert_usage(print_id, slot, spool_id, grams, estimated, state)
             return True
+
+    def note_split(self, print_id, by_slot: dict) -> str:
+        """Remember the first per-tray split seen for a print.
+
+        Returns "new" (stored), "same" (matches the stored one) or "changed" (differs; kept the first).
+        """
+        with self._lock, self._db:
+            row = self._db.execute("SELECT split_json FROM prints WHERE id = ?", (print_id,)).fetchone()
+            if row is None:
+                return "same"
+            if not row["split_json"]:
+                self._db.execute("UPDATE prints SET split_json = ? WHERE id = ?",
+                                 (json.dumps(by_slot, sort_keys=True), print_id))
+                return "new"
+            first = json.loads(row["split_json"])
+            same = set(first) == set(by_slot) and all(abs(first[k] - by_slot[k]) < 0.5 for k in first)
+            return "same" if same else "changed"
 
     def get_print(self, print_id) -> Print | None:
         return _row(Print, self._one("SELECT * FROM prints WHERE id = ?", (print_id,)))

@@ -15,7 +15,7 @@ import aiohttp
 
 from app.bambu import parse_tray, parse_tray_weights, print_phase
 from app.db import SLOTS, Store
-from app.tracker import Action, on_print_status, on_tray, reconcile
+from app.tracker import Action, on_print_status, on_print_weight, on_tray, reconcile
 
 log = logging.getLogger("filament_tracker")
 
@@ -204,6 +204,8 @@ class Runner:
                 p, value = self.store.open_print(), _number(state)
                 if p is not None and value is not None:
                     self.store.set_progress(p.id, value)
+            elif entity_id == self.cfg.print_weight_entity:
+                actions = on_print_weight(self.store, parse_tray_weights(state)[1])
             elif entity_id == self.cfg.print_status_entity:
                 if print_phase(state.get("state")) in ("active", "finished", "failed"):
                     others = await self.ha.get_states([

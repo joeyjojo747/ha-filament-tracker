@@ -1,7 +1,7 @@
 import pytest
 
 from app.db import Store
-from app.tracker import assign, on_print_status, on_tray, split_print
+from app.tracker import assign, on_print_status, on_print_weight, on_tray, split_print
 from tests.helpers import kinds, tray
 
 
@@ -143,3 +143,31 @@ def test_split_print_to_unassigned_slot_is_held():
     on_print_status(s, "finished", "x", 100, 50.0, None, False, "t1")
     split_print(s, s.list_prints()[0].id, {"ams1_tray1": 35.0, "ams1_tray2": 15.0})
     assert [u.grams for u in s.held_usage("ams1_tray2")] == [15.0]
+
+
+def test_split_seen_during_print_is_used_when_end_reading_has_none():
+    # live: the split attribute appears for ~6 s at print start, then vanishes
+    spool_in("ams1_tray1"); d = spool_in("ams1_tray4"); start()
+    on_print_weight(s, {"ams1_tray4": 263.67})
+    on_print_status(s, "finished", "x", 100, 263.67, None, False, "t1")
+    assert rem(d) == 1000.0 - 263.67 and not s.list_prints()[0].needs_split
+
+
+def test_split_given_with_active_status_is_remembered():
+    d = spool_in("ams1_tray4"); spool_in("ams1_tray1")
+    on_print_status(s, "active", "x", 0, 263.67, {"ams1_tray4": 263.67}, False, "t0")
+    on_print_status(s, "finished", "x", 100, None, None, False, "t1")
+    assert rem(d) == 1000.0 - 263.67
+
+
+def test_split_that_changes_mid_print_keeps_first_and_flags_review():
+    # live: tray 4 ran out at 17:08 and the split switched to "External Spool"
+    d = spool_in("ams1_tray4"); e = spool_in("external"); start()
+    on_print_weight(s, {"ams1_tray4": 263.67})
+    on_print_weight(s, {"external": 263.67})
+    on_print_status(s, "finished", "x", 100, 263.67, {"external": 263.67}, False, "t1")
+    assert (rem(d), rem(e)) == (1000.0 - 263.67, 1000.0) and s.list_prints()[0].review
+
+
+def test_print_weight_without_open_print_does_nothing():
+    assert on_print_weight(s, {"ams1_tray4": 10.0}) == []

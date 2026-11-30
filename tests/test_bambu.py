@@ -67,3 +67,16 @@ def test_print_phase(status, phase):
 
 def test_live_print_status_is_finished():
     assert print_phase(load("print_status.json")["state"]) == "finished"
+
+
+def test_live_split_attribute_maps_to_slot():
+    assert parse_tray_weights(load("print_weight_split_tray4.json")) == (263.67, {"ams1_tray4": 263.67})
+
+
+def test_live_external_spool_key_maps_to_external():
+    assert parse_tray_weights(load("print_weight_split_external.json")) == (263.67, {"external": 263.67})
+
+
+def test_live_empty_tray_has_no_serial_or_material():
+    t = parse_tray(load("tray_empty.json"))
+    assert (t.empty, t.serial, t.material) == (True, None, "")

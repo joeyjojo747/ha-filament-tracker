@@ -97,3 +97,11 @@ def test_usage_for_print():
     s = Store(":memory:"); p = s.start_print("k", "x", "t0")
     u = s.add_usage(p, "ams1_tray1", None, 3.0, True, "held")
     assert [x.id for x in s.usage_for_print(p)] == [u] and s.usage_for_print(p)[0].estimated is True
+
+
+def test_note_split_remembers_first_and_reports_changes():
+    s = Store(":memory:"); p = s.start_print("k", "x", "t0")
+    assert s.note_split(p, {"ams1_tray4": 263.67}) == "new"
+    assert s.note_split(p, {"ams1_tray4": 263.67}) == "same"
+    assert s.note_split(p, {"external": 263.67}) == "changed"
+    assert s.get_print(p).split == {"ams1_tray4": 263.67}

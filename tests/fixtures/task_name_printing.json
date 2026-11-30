@@ -1,0 +1,15 @@
+{
+  "_source": "Real, from HA history 2026-11-29T12:07:39+11:00. ams_mapping is [] again after the next reconnect.",
+  "entity_id": "sensor.p1s_01p00a450601013_task_name",
+  "state": "skimmer_lid_v7",
+  "attributes": {
+    "ams_mapping": [
+      {
+        "ams": 0,
+        "tray": 3
+      }
+    ],
+    "icon": "mdi:file",
+    "friendly_name": "P1S_R2D2 Task name"
+  }
+}

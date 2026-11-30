@@ -11,6 +11,7 @@ from typing import Literal
 
 _UNAVAILABLE = {"unavailable", "unknown", "", None}
 _TRAY_KEY = re.compile(r"^AMS (\d+) Tray (\d+)$", re.IGNORECASE)
+_EXTERNAL_KEY = re.compile(r"^External Spool$", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -75,8 +76,12 @@ def parse_tray_weights(state: dict) -> tuple[float | None, dict[str, float] | No
     for key, raw in (state.get("attributes") or {}).items():
         m = _TRAY_KEY.match(str(key))
         grams = _number(raw)
-        if m and grams is not None:
+        if grams is None:
+            continue
+        if m:
             by_slot[f"ams{int(m.group(1))}_tray{int(m.group(2))}"] = grams
+        elif _EXTERNAL_KEY.match(str(key)):
+            by_slot["external"] = grams
     return total, (by_slot or None)
 
 

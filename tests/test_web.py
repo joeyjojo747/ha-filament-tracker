@@ -185,3 +185,14 @@ def test_redirects_are_relative(client, s):
 def test_page_is_phone_friendly(client):
     html = client.get("/").text
     assert 'name="viewport"' in html and "min-height: 44px" in html
+
+
+def test_split_form_includes_external_spool(client, s):
+    a = s.add_spool("A", "PLA", "#000"); e = s.add_spool("E", "PLA", "#FFF")
+    on_tray(s, "ams1_tray1", tray(), False); assign(s, "ams1_tray1", a)
+    on_tray(s, "ams1_tray2", tray(), False); assign(s, "external", e)
+    on_print_status(s, "active", "x", 0, None, None, False, "t0")
+    on_print_status(s, "finished", "x", 100, 50.0, None, False, "t1")
+    assert 'name="grams_external"' in client.get("/history").text
+    client.post(f"/prints/{s.list_prints()[0].id}/split", data={"grams_ams1_tray1": "30", "grams_external": "20"})
+    assert (s.get_spool(a).remaining_g, s.get_spool(e).remaining_g) == (970.0, 980.0)

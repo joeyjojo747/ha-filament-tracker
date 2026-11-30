@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from app.db import SLOTS, Store
-from app.tracker import AMS_SLOTS, assign, pick_list, resolve_runout, split_print
+from app.tracker import assign, pick_list, resolve_runout, split_print
 
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
@@ -159,14 +159,14 @@ def create_app(store: Store, on_change: Callable[[], Awaitable]) -> FastAPI:
             attention = p.needs_split or p.review or any(u.estimated or u.state == "held" for u in usage)
             rows.append((p, usage, attention))
         rows.sort(key=lambda r: not r[2])  # stable: attention first, otherwise newest first
-        return page(request, "history.html", rows=rows, spools=spools, ams_slots=AMS_SLOTS)
+        return page(request, "history.html", rows=rows, spools=spools, split_slots=SLOTS)
 
     @app.post("/prints/{print_id}/split")
     async def do_split(request: Request, print_id: int):
         if store.get_print(print_id) is None:
             raise HTTPException(404)
         form = await request.form()
-        split = {slot: g for slot in AMS_SLOTS if (g := _float(form.get(f"grams_{slot}"))) is not None}
+        split = {slot: g for slot in SLOTS if (g := _float(form.get(f"grams_{slot}"))) is not None}
         split_print(store, print_id, split)
         return await back(request, "history")
 
