@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% set here = "trays" %}
+{% block title %}Pick spool{% endblock %}
+{% block body %}
+<h1>Which spool is in {{ slot_label(slot.slot) }}?</h1>
+{% if slot.loaded and slot.material %}
+  <p class="muted">The printer reports {{ slot.material }}{% if slot.color_hex %} <span class="swatch" style="display:inline-block;width:16px;height:16px;vertical-align:middle;background: {{ slot.color_hex }}"></span>{% endif %}.</p>
+{% endif %}
+
+<form method="post" action="assign">
+  {% if held %}
+    <label class="check"><input type="checkbox" name="apply_held" value="on" checked>
+      Apply {{ held | sum(attribute="grams") | grams }} waiting from earlier prints</label>
+  {% endif %}
+  {% for sp in choices %}
+    <button class="wide" name="spool_id" value="{{ sp.id }}">
+      <span class="swatch" style="background: {{ sp.color_hex }}"></span>
+      <span class="grow" style="text-align:left">{{ sp.brand }} {{ sp.material }}
+        {% if sp.id == slot.spool_id %}<span class="tag">(here now)</span>{% elif sp.status == "tray" %}<span class="tag">(in another tray)</span>{% endif %}</span>
+      <span class="grams">{{ sp.remaining_g | grams }}</span>
+    </button>
+  {% endfor %}
+  <a class="button wide primary" href="{{ root }}spools?for_slot={{ slot.slot }}#new">New spool</a>
+  <button class="wide" name="spool_id" value="">Nothing loaded</button>
+</form>
+{% endblock %}

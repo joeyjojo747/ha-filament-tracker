@@ -1,0 +1,187 @@
+import re
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.db import Store
+from app.tracker import assign, on_print_status, on_tray
+from app.web import create_app
+from tests.helpers import tray
+
+
+@pytest.fixture
+def s():
+    return Store(":memory:")
+
+
+@pytest.fixture
+def changes():
+    return []
+
+
+@pytest.fixture
+def client(s, changes):
+    async def on_change():
+        changes.append(1)
+    return TestClient(create_app(s, on_change))
+
+
+def make_held(s, slot, task, grams):
+    on_tray(s, slot, tray(material="PETG", color="#888888"), False)
+    on_print_status(s, "active", task, 0, None, None, False, "t0")
+    on_print_status(s, "finished", task, 100, grams, {slot: grams}, False, "t1")
+
+
+def make_applied(s, grams):
+    i = s.add_spool("A", "PLA", "#000000")
+    on_tray(s, "ams1_tray1", tray(), False); assign(s, "ams1_tray1", i)
+    on_print_status(s, "active", "x", 0, None, None, False, "t0")
+    on_print_status(s, "finished", "x", 100, grams, {"ams1_tray1": grams}, False, "t1")
+    return s.usage_for_print(s.list_prints()[0].id)[0].id, i
+
+
+def test_trays_page_shows_unassigned_and_held_banner(client, s):
+    make_held(s, "ams1_tray4", "bracket_v3", 42.0)
+    html = client.get("/").text
+    assert "UNASSIGNED" in html and "bracket_v3, 42 g on Tray 4" in html
+
+
+def test_trays_page_shows_assigned_spool_and_grams(client, s):
+    i = s.add_spool("eSun", "PLA+", "#000000", remaining_g=612.4)
+    on_tray(s, "ams1_tray1", tray(), False); assign(s, "ams1_tray1", i)
+    html = client.get("/").text
+    assert "eSun PLA+" in html and "612 g" in html and "Change" in html
+
+
+def test_pick_page_lists_spools_and_ticks_apply_held(client, s):
+    make_held(s, "ams1_tray4", "bracket_v3", 42.0)
+    s.add_spool("Siddament", "PETG", "#888888")
+    html = client.get("/slot/ams1_tray4/pick").text
+    assert "Siddament PETG" in html and "New spool" in html and "Nothing loaded" in html
+    assert re.search(r'name="apply_held"[^>]*checked', html)
+
+
+def test_assign_with_apply_held(client, s, changes):
+    make_held(s, "ams1_tray4", "bracket_v3", 42.0); i = s.add_spool("A", "PETG", "#888")
+    r = client.post("/slot/ams1_tray4/assign", data={"spool_id": i, "apply_held": "on"}, follow_redirects=False)
+    assert r.status_code == 303
+    assert s.get_spool(i).remaining_g == 958.0 and changes
+
+
+def test_assign_blank_means_nothing(client, s):
+    i = s.add_spool("A", "PLA", "#000"); assign(s, "ams1_tray1", i)
+    client.post("/slot/ams1_tray1/assign", data={"spool_id": ""})
+    assert s.get_slot("ams1_tray1").spool_id is None
+
+
+def test_unknown_slot_is_404(client):
+    assert client.get("/slot/ams9_tray9/pick").status_code == 404
+
+
+def test_runout_question_and_answer(client, s):
+    i = s.add_spool("A", "PLA", "#000"); on_tray(s, "ams1_tray2", tray(), False); assign(s, "ams1_tray2", i)
+    on_print_status(s, "active", "x", 0, None, None, False, "t0")
+    on_tray(s, "ams1_tray2", tray(empty=True), printing=True)
+    on_print_status(s, "finished", "x", 100, 5.0, {"ams1_tray2": 5.0}, False, "t1")
+    assert "Did the spool in Tray 2 run out?" in client.get("/").text
+    client.post("/slot/ams1_tray2/runout", data={"ran_out": "yes"})
+    assert s.get_spool(i).status == "archived"
+    assert "run out?" not in client.get("/").text
+
+
+def test_reweigh(client, s):
+    i = s.add_spool("A", "PLA", "#000")
+    client.post(f"/spools/{i}/reweigh", data={"gross_g": 640, "reel_g": 228})
+    assert s.get_spool(i).remaining_g == 412.0
+
+
+def test_reweigh_clamps_at_zero(client, s):
+    i = s.add_spool("A", "PLA", "#000")
+    client.post(f"/spools/{i}/reweigh", data={"gross_g": 100, "reel_g": 228})
+    assert s.get_spool(i).remaining_g == 0
+
+
+def test_new_spool_form_defaults_to_1000(client):
+    assert 'name="start_g" value="1000"' in client.get("/spools").text
+
+
+def test_add_spool_full_and_part_used(client, s):
+    client.post("/spools", data={"brand": "eSun", "material": "PLA+", "color_hex": "#112233",
+                                 "start_g": "1000", "remaining_g": ""})
+    client.post("/spools", data={"brand": "X", "material": "PETG", "color_hex": "#445566",
+                                 "start_g": "1000", "remaining_g": "412"})
+    got = [(sp.brand, sp.remaining_g) for sp in s.list_spools()]
+    assert got == [("eSun", 1000.0), ("X", 412.0)]
+
+
+def test_add_spool_for_a_slot_assigns_it_and_applies_held(client, s):
+    make_held(s, "ams1_tray4", "bracket_v3", 42.0)
+    client.post("/spools", data={"brand": "X", "material": "PETG", "color_hex": "#888888",
+                                 "start_g": "1000", "remaining_g": "", "for_slot": "ams1_tray4"})
+    sp = s.list_spools()[0]
+    assert s.get_slot("ams1_tray4").spool_id == sp.id and sp.remaining_g == 958.0
+
+
+def test_edit_and_archive_spool(client, s):
+    i = s.add_spool("A", "PLA", "#000")
+    client.post(f"/spools/{i}", data={"brand": "B", "material": "PETG", "color_hex": "#FFFFFF",
+                                      "remaining_g": "250"})
+    sp = s.get_spool(i)
+    assert (sp.brand, sp.material, sp.color_hex, sp.remaining_g) == ("B", "PETG", "#FFFFFF", 250.0)
+    client.post(f"/spools/{i}/archive")
+    assert s.get_spool(i).status == "archived"
+
+
+def test_archiving_a_loaded_spool_empties_its_slot(client, s):
+    i = s.add_spool("A", "PLA", "#000"); on_tray(s, "ams1_tray1", tray(), False); assign(s, "ams1_tray1", i)
+    client.post(f"/spools/{i}/archive")
+    assert s.get_slot("ams1_tray1").spool_id is None
+
+
+def test_edit_usage_adjusts_spool_by_difference(client, s):
+    u, i = make_applied(s, grams=20.0)          # spool now 980
+    client.post(f"/usage/{u}", data={"grams": 35})
+    assert s.get_spool(i).remaining_g == 965.0
+    assert s.get_usage(u).grams == 35.0
+
+
+def test_history_puts_needs_split_first_and_split_form_works(client, s):
+    a = s.add_spool("A", "PLA", "#000"); b = s.add_spool("B", "PLA", "#000")
+    on_tray(s, "ams1_tray1", tray(), False); assign(s, "ams1_tray1", a)
+    on_tray(s, "ams1_tray2", tray(), False); assign(s, "ams1_tray2", b)
+    on_print_status(s, "active", "needs_it", 0, None, None, False, "t0")
+    on_print_status(s, "finished", "needs_it", 100, 50.0, None, False, "t1")
+    on_print_status(s, "active", "fine_one", 0, None, None, False, "t2")
+    on_print_status(s, "finished", "fine_one", 100, 10.0, {"ams1_tray1": 10.0}, False, "t3")
+    html = client.get("/history").text
+    assert html.index("needs_it") < html.index("fine_one") and 'name="grams_ams1_tray1"' in html
+    pid = [p for p in s.list_prints() if p.task_name == "needs_it"][0].id
+    client.post(f"/prints/{pid}/split", data={"grams_ams1_tray1": "35", "grams_ams1_tray2": "15",
+                                             "grams_ams1_tray3": "", "grams_ams1_tray4": ""})
+    assert (s.get_spool(a).remaining_g, s.get_spool(b).remaining_g) == (955.0, 985.0)
+
+
+def test_mark_reviewed_clears_flag(client, s):
+    p = s.start_print("k", "x", "t0"); s.close_print(p, "finished", 100, "t1", review=True)
+    client.post(f"/prints/{p}/reviewed")
+    assert s.get_print(p).review is False
+
+
+def test_no_absolute_links(client, s):
+    make_held(s, "ams1_tray4", "bracket_v3", 42.0); s.add_spool("A", "PLA", "#000")
+    for path in ("/", "/spools", "/history", "/slot/ams1_tray4/pick"):
+        html = client.get(path).text
+        assert 'href="/' not in html and 'action="/' not in html and 'src="/' not in html
+
+
+def test_redirects_are_relative(client, s):
+    i = s.add_spool("A", "PLA", "#000")
+    r = client.post(f"/spools/{i}/reweigh", data={"gross_g": 640, "reel_g": 228}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "../../spools"
+    r = client.post("/slot/ams1_tray1/assign", data={"spool_id": ""}, follow_redirects=False)
+    assert r.headers["location"] == "../../"
+
+
+def test_page_is_phone_friendly(client):
+    html = client.get("/").text
+    assert 'name="viewport"' in html and "min-height: 44px" in html

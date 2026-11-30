@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% set here = "spools" %}
+{% block title %}Spools{% endblock %}
+{% block body %}
+<h1>Spools</h1>
+
+<div class="card" id="new">
+  <h2 style="margin-top:0">New spool{% if for_slot %} for {{ slot_label(for_slot) }}{% endif %}</h2>
+  <form method="post" action="{{ root }}spools">
+    {% if for_slot %}<input type="hidden" name="for_slot" value="{{ for_slot }}">{% endif %}
+    <label for="brand">Brand</label><input type="text" id="brand" name="brand" required>
+    <label for="material">Material</label><input type="text" id="material" name="material" placeholder="PLA, PETG…" required>
+    <label for="color_hex">Colour</label><input type="color" id="color_hex" name="color_hex" value="#000000">
+    <label for="start_g">Labelled weight (g)</label><input type="number" id="start_g" name="start_g" value="1000" min="0" step="1">
+    <label for="remaining_g">Part used? Grams left (scale weight minus empty reel)</label>
+    <input type="number" id="remaining_g" name="remaining_g" min="0" step="1" placeholder="leave blank for a full spool">
+    <div class="actions"><button class="primary" type="submit">Add spool</button></div>
+  </form>
+</div>
+
+{% for sp in spools %}
+  <div class="card">
+    <div class="row">
+      <div class="swatch" style="background: {{ sp.color_hex }}"></div>
+      <div class="grow">
+        <div>{{ sp.brand }} {{ sp.material }} {% if sp.serial %}<span class="tag">(tag)</span>{% endif %}</div>
+        <div class="muted">{{ slot_label(in_slot[sp.id]) if sp.id in in_slot else "in storage" }}</div>
+        {% if sp.overdrawn %}<div class="alert">Overdrawn: check the weight</div>{% endif %}
+      </div>
+      <span class="grams">{{ sp.remaining_g | grams }}</span>
+    </div>
+    <details>
+      <summary>Re-weigh</summary>
+      <form method="post" action="{{ root }}spools/{{ sp.id }}/reweigh">
+        <label for="gross_{{ sp.id }}">On the scale (g)</label>
+        <input type="number" id="gross_{{ sp.id }}" name="gross_g" min="0" step="1" required>
+        <label for="reel_{{ sp.id }}">Empty reel (g)</label>
+        <input type="number" id="reel_{{ sp.id }}" name="reel_g" min="0" step="1" value="0">
+        <div class="actions"><button class="primary" type="submit">Save weight</button></div>
+      </form>
+    </details>
+    <details>
+      <summary>Edit</summary>
+      <form method="post" action="{{ root }}spools/{{ sp.id }}">
+        <label>Brand</label><input type="text" name="brand" value="{{ sp.brand }}">
+        <label>Material</label><input type="text" name="material" value="{{ sp.material }}">
+        <label>Colour</label><input type="color" name="color_hex" value="{{ sp.color_hex if sp.color_hex | length == 7 else '#000000' }}">
+        <label>Grams left</label><input type="number" name="remaining_g" min="0" step="1" value="{{ sp.remaining_g | round | int }}">
+        <div class="actions"><button class="primary" type="submit">Save</button></div>
+      </form>
+      <form method="post" action="{{ root }}spools/{{ sp.id }}/archive" class="actions">
+        <button type="submit">Archive (empty)</button>
+      </form>
+    </details>
+  </div>
+{% else %}
+  <p class="muted">No spools yet.</p>
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% set here = "history" %}
+{% block title %}History{% endblock %}
+{% block body %}
+<h1>History</h1>
+
+{% for p, usage, attention in rows %}
+  <div class="card {{ 'banner' if attention }}">
+    <div class="row">
+      <div class="grow">
+        <div><strong>{{ p.task_name }}</strong></div>
+        <div class="muted">{{ (p.ended_at or p.started_at)[:16] | replace("T", " ") }} ·
+          {{ p.outcome or "printing" }}{% if p.outcome == "failed" %} at {{ p.progress | round | int }}%{% endif %}</div>
+      </div>
+    </div>
+
+    {% if p.review %}
+      <div class="alert">A tray emptied during this print. Check the figures below.</div>
+      <form method="post" action="{{ root }}prints/{{ p.id }}/reviewed" class="actions">
+        <button type="submit">Mark reviewed</button>
+      </form>
+    {% endif %}
+
+    {% if p.needs_split %}
+      <p>No per-tray split was reported. Enter the grams each tray used:</p>
+      <form method="post" action="{{ root }}prints/{{ p.id }}/split">
+        {% for slot in ams_slots %}
+          <label for="g_{{ p.id }}_{{ slot }}">{{ slot_label(slot) }}</label>
+          <input type="number" id="g_{{ p.id }}_{{ slot }}" name="grams_{{ slot }}" min="0" step="0.1">
+        {% endfor %}
+        <div class="actions"><button class="primary" type="submit">Save split</button></div>
+      </form>
+    {% endif %}
+
+    {% for u in usage %}
+      {% set sp = spools.get(u.spool_id) if u.spool_id else None %}
+      <form method="post" action="{{ root }}usage/{{ u.id }}" class="row" style="margin-top:8px">
+        <div class="grow">
+          {{ slot_label(u.slot) }}:
+          {% if sp %}{{ sp.brand }} {{ sp.material }}{% else %}<strong>waiting for a spool</strong>{% endif %}
+          {% if u.estimated %}<span class="tag">(estimate)</span>{% endif %}
+        </div>
+        <input type="number" name="grams" value="{{ u.grams | round(1) }}" min="0" step="0.1" style="width:90px">
+        <button type="submit">Save</button>
+      </form>
+    {% endfor %}
+  </div>
+{% else %}
+  <p class="muted">No prints yet.</p>
+{% endfor %}
+{% endblock %}

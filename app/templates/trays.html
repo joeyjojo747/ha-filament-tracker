@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% set here = "trays" %}
+{% block title %}Trays{% endblock %}
+{% block body %}
+<h1>Trays</h1>
+
+{% for s in slots %}
+  {% set sp = spools.get(s.spool_id) if s.spool_id else None %}
+  <div class="card row">
+    <div class="swatch {{ '' if (sp or s.color_hex) else 'none' }}"
+         style="{% if sp %}background: {{ sp.color_hex }}{% elif s.loaded and s.color_hex %}background: {{ s.color_hex }}{% endif %}"></div>
+    <div class="grow">
+      <div class="muted">{{ slot_label(s.slot) }}</div>
+      {% if sp %}
+        <div>{{ sp.brand }} {{ sp.material }} {% if sp.serial %}<span class="tag">(tag)</span>{% endif %}</div>
+        {% if sp.overdrawn %}<div class="alert">Overdrawn: check the weight</div>{% endif %}
+      {% elif s.loaded %}
+        <div>{{ s.material or "Filament" }}, <strong>UNASSIGNED</strong></div>
+      {% elif s.loaded is sameas false and s.slot != "external" %}
+        <div class="muted">empty</div>
+      {% else %}
+        <div class="muted">nothing assigned</div>
+      {% endif %}
+    </div>
+    {% if sp %}<span class="grams">{{ sp.remaining_g | grams }}</span>{% endif %}
+    <a class="button {{ '' if sp else 'primary' }}" href="{{ root }}slot/{{ s.slot }}/pick">{{ "Change" if sp else "Pick spool" }}</a>
+  </div>
+{% endfor %}
+
+{% for s in runout %}
+  <div class="banner">
+    <div>Did the spool in {{ slot_label(s.slot) }} run out?</div>
+    <form class="actions" method="post" action="{{ root }}slot/{{ s.slot }}/runout">
+      <button class="primary" name="ran_out" value="yes">Yes, it ran out</button>
+      <button name="ran_out" value="no">No</button>
+    </form>
+  </div>
+{% endfor %}
+
+{% if held %}
+  <div class="banner">
+    <div>{{ held | length }} print{{ "" if held | length == 1 else "s" }} waiting for a spool:</div>
+    {% for u, p in held %}
+      <div class="row" style="margin-top:6px">
+        <span class="grow">{{ p.task_name if p else "print" }}, {{ u.grams | grams }} on {{ slot_label(u.slot) }}</span>
+        <a class="button" href="{{ root }}slot/{{ u.slot }}/pick">Pick spool</a></div>
+    {% endfor %}
+  </div>
+{% endif %}
+
+{% if to_split %}
+  <div class="banner">
+    {% for p in to_split %}
+      <div>{{ p.task_name }} needs grams per tray.</div>
+    {% endfor %}
+    <a class="button" href="{{ root }}history">Open History</a>
+  </div>
+{% endif %}
+{% endblock %}

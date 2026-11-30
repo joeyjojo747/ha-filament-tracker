@@ -301,3 +301,14 @@ class Store:
                 return
             self._db.execute("UPDATE usage SET spool_id = ?, state = 'applied' WHERE id = ?", (spool_id, usage_id))
             self._adjust(spool_id, row["grams"])
+
+    def set_usage_grams(self, usage_id, grams):
+        """Edit a usage record; an applied one moves its spool by the difference."""
+        with self._lock, self._db:
+            row = self._db.execute("SELECT * FROM usage WHERE id = ?", (usage_id,)).fetchone()
+            if row is None:
+                return
+            grams = max(0.0, float(grams))
+            self._db.execute("UPDATE usage SET grams = ?, estimated = 0 WHERE id = ?", (grams, usage_id))
+            if row["state"] == "applied" and row["spool_id"] is not None:
+                self._adjust(row["spool_id"], grams - row["grams"])
