@@ -145,3 +145,29 @@ def test_reconcile_runs_every_slot(s):
              "ams1_tray4": tray(available=False), "external": tray()}
     acts = reconcile(s, trays, printing=False)
     assert sorted(a.slot for a in acts if a.kind == "ask_spool") == ["ams1_tray1", "ams1_tray3"]
+
+
+# -- new Bambu spools start at the AMS estimate (owner decision 2026-11-30) ------
+
+def test_new_bambu_spool_starts_at_the_ams_remaining_percent():
+    st = Store(":memory:")
+    on_tray(st, "ams1_tray1", tray(serial="S1", material="PETG", remain_pct=95, label_g=1000), False)
+    sp = st.spool_by_serial("S1")
+    assert (sp.start_g, sp.remaining_g) == (1000.0, 950.0)
+
+
+def test_new_bambu_spool_without_an_estimate_starts_full():
+    st = Store(":memory:")
+    on_tray(st, "ams1_tray1", tray(serial="S1", material="PETG"), False)
+    sp = st.spool_by_serial("S1")
+    assert (sp.start_g, sp.remaining_g) == (1000.0, 1000.0)
+
+
+def test_known_bambu_spool_is_never_reset_from_the_ams():
+    st = Store(":memory:")
+    on_tray(st, "ams1_tray1", tray(serial="S1", material="PETG", remain_pct=95, label_g=1000), False)
+    sp = st.spool_by_serial("S1")
+    st.set_remaining(sp.id, 900)
+    on_tray(st, "ams1_tray1", tray(empty=True), False)
+    on_tray(st, "ams1_tray2", tray(serial="S1", material="PETG", remain_pct=40, label_g=1000), False)
+    assert st.get_spool(sp.id).remaining_g == 900.0

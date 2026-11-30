@@ -82,3 +82,21 @@ def test_live_external_spool_key_maps_to_external():
 def test_live_empty_tray_has_no_serial_or_material():
     t = parse_tray(load("tray_empty.json"))
     assert (t.empty, t.serial, t.material) == (True, None, "")
+
+
+# -- AMS estimate of what is left (owner decision 2026-11-30) --------------------
+
+def test_bambu_tray_reports_remaining_percent_and_labelled_weight():
+    t = parse_tray(load("tray_bambu.json"))          # remain 95, tray_weight "1000"
+    assert (t.remain_pct, t.label_g) == (95.0, 1000.0)
+
+
+def test_untagged_tray_has_no_remaining_estimate():
+    t = parse_tray(load("tray_third_party.json"))    # remain -1, tray_weight "0"
+    assert (t.remain_pct, t.label_g) == (None, None)
+
+
+def test_remaining_percent_ignored_when_the_ams_does_not_track_it():
+    st = load("tray_bambu.json")
+    st["attributes"] = {**st["attributes"], "remain_enabled": False}
+    assert parse_tray(st).remain_pct is None

@@ -46,6 +46,15 @@ def _place(store: Store, slot: Slot, spool_id: int) -> None:
     store.update_spool(spool_id, status="tray")
 
 
+def _new_bambu_spool(store: Store, tray: TrayState) -> int:
+    """A tagged spool seen for the first time starts at the AMS's estimate of what is left,
+    when it has one; after that only prints and the owner change its weight."""
+    start = tray.label_g or 1000.0
+    remaining = start * tray.remain_pct / 100 if tray.remain_pct is not None else None
+    return store.add_spool("Bambu", tray.material, tray.color_hex, start_g=start,
+                           remaining_g=remaining, serial=tray.serial)
+
+
 def on_tray(store: Store, slot: str, tray: TrayState, printing: bool) -> list[Action]:
     if not tray.available:
         return []  # printer off or entity unavailable: not an unload
@@ -86,8 +95,7 @@ def on_tray(store: Store, slot: str, tray: TrayState, printing: bool) -> list[Ac
 
     if tray.serial:
         sp = store.spool_by_serial(tray.serial)
-        spool_id = sp.id if sp else store.add_spool(
-            "Bambu", tray.material, tray.color_hex, serial=tray.serial)
+        spool_id = sp.id if sp else _new_bambu_spool(store, tray)
         _place(store, cur, spool_id)
         store.save_slot(cur)
         return [Action("publish", slot=slot)]

@@ -23,6 +23,8 @@ class TrayState:
     color_hex: str
     name: str
     active: bool = False
+    remain_pct: float | None = None   # AMS estimate of what is left (tagged spools only)
+    label_g: float | None = None      # labelled spool weight the AMS reports (tray_weight)
 
 
 def _serial(attrs: dict) -> str | None:
@@ -58,7 +60,22 @@ def parse_tray(state: dict) -> TrayState:
         color_hex="" if empty else _color(attrs.get("color")),
         name="" if empty else str(attrs.get("name") or value or ""),
         active=bool(attrs.get("active", False)),
+        remain_pct=None if empty else _remain(attrs),
+        label_g=None if empty else _positive(attrs.get("tray_weight")),
     )
+
+
+def _positive(raw: object) -> float | None:
+    n = _number(raw)
+    return n if n is not None and n > 0 else None
+
+
+def _remain(attrs: dict) -> float | None:
+    # -1 means the AMS has no estimate (untagged spool); remain_enabled off means it isn't tracking
+    if attrs.get("remain_enabled") is False:
+        return None
+    n = _number(attrs.get("remain"))
+    return n if n is not None and 0 <= n <= 100 else None
 
 
 def _number(raw: object) -> float | None:

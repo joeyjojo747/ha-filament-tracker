@@ -42,6 +42,8 @@ The database is `/data/filament.db` inside the app and is included in Home Assis
 ## How it decides
 
 - Bambu spools are recognised by their tag serial (`tray_uuid`) and assigned silently.
+  A new one starts at the AMS's estimate of what is left (`remain` % of the labelled
+  weight); re-weigh it for an exact figure.
 - Any other spool: a notification asks which spool went in. Unanswered means unassigned; nothing is guessed.
 - A spool pulled out while idle goes to storage silently and is offered first next time.
 - At the end of a print each tray's grams come off its spool. The integration shows the
