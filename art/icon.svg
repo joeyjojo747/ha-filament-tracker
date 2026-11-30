@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- Filament Tracker: a spool seen face-on; the wound filament is a gauge of what is left. -->
+  <rect x="4" y="4" width="120" height="120" rx="24" fill="#ffffff"/>
+  <!-- Reel flange -->
+  <circle cx="60" cy="64" r="50" fill="#f4f6f8" stroke="#2b3440" stroke-width="6"/>
+  <!-- Filament: empty track, then the part still on the spool (about 70%) -->
+  <circle cx="60" cy="64" r="32" fill="none" stroke="#dfe4ea" stroke-width="20"/>
+  <circle cx="60" cy="64" r="32" fill="none" stroke="#f28a1e" stroke-width="20"
+          stroke-dasharray="140.7 201.1" transform="rotate(-90 60 64)"/>
+  <!-- Windings -->
+  <g fill="none" stroke="#c96a10" stroke-width="1.6" transform="rotate(-90 60 64)">
+    <circle cx="60" cy="64" r="27" stroke-dasharray="118.8 169.6"/>
+    <circle cx="60" cy="64" r="32" stroke-dasharray="140.7 201.1"/>
+    <circle cx="60" cy="64" r="37" stroke-dasharray="162.7 232.5"/>
+  </g>
+  <!-- Strand leaving the spool at the top, out over the rim -->
+  <path d="M60 22 C 88 22, 108 30, 118 50" fill="none" stroke="#f28a1e" stroke-width="5"
+        stroke-linecap="round"/>
+  <!-- Hub -->
+  <circle cx="60" cy="64" r="15" fill="#2b3440"/>
+  <circle cx="60" cy="64" r="6" fill="#ffffff"/>
+</svg>

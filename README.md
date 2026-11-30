@@ -1,3 +1,5 @@
+<img src="filament_tracker/logo.png" alt="Filament Tracker" width="250">
+
 # Filament Tracker for Home Assistant
 
 A Home Assistant app that keeps the grams left on every 3D-printer filament spool, of any
