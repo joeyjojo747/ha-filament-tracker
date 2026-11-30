@@ -1,6 +1,7 @@
 """Entry point: python -m app.main (inside Home Assistant only; needs SUPERVISOR_TOKEN).
 
-Runs the Home Assistant Runner and serves the pages with uvicorn on port 8099 (ingress).
+Runs the Home Assistant Runner, keeps the MQTT sensors in step, and serves the pages
+with uvicorn on port 8099 (ingress).
 """
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ import uvicorn
 
 from app.db import Store
 from app.ha import HA, Config, Runner
+from app.publish import MqttLink, Publisher, fetch_mqtt_settings
 from app.web import create_app
 
 log = logging.getLogger("filament_tracker")
@@ -26,13 +28,24 @@ async def run() -> None:
     ha = HA(token)
     runner = Runner(store, ha, cfg)
 
-    async def on_change() -> None:
-        pass  # Task 7 republishes sensors here
+    tasks = []
+    settings = await fetch_mqtt_settings(token)
+    if settings is None:
+        log.warning("MQTT not available, sensors disabled")
+        publisher = Publisher(None)
+    else:
+        link = MqttLink(settings, store)
+        publisher = Publisher(link)
+        tasks.append(link.run())
 
-    server = uvicorn.Server(uvicorn.Config(create_app(store, on_change), host="0.0.0.0", port=PORT,
+    async def republish(_actions=None) -> None:
+        await publisher.sync(store)
+
+    runner.on_actions = republish
+    server = uvicorn.Server(uvicorn.Config(create_app(store, republish), host="0.0.0.0", port=PORT,
                                            log_level="warning"))
     try:
-        await asyncio.gather(runner.start(), server.serve())
+        await asyncio.gather(runner.start(), server.serve(), *tasks)
     finally:
         await ha.close()
 
