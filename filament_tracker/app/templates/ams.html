@@ -1,0 +1,41 @@
+{# The AMS as seen from the front, Trays 1-4 left to right, external holder on the right.
+   Each spool: disc in its colour, a ring showing how full it is, label and grams below. #}
+<div class="ams ams-{{ ams_model }}">
+<svg viewBox="0 0 372 196" role="img" aria-label="AMS with loaded spools">
+  {# body #}
+  <rect class="ams-body" x="2" y="2" width="284" height="192" rx="14"/>
+  {% if ams_model == "ams_2_pro" %}
+    <rect class="ams-lid" x="2" y="2" width="284" height="22" rx="14"/>
+    <rect class="ams-lid" x="2" y="14" width="284" height="10"/>
+    <rect class="ams-strip" x="112" y="184" width="64" height="5" rx="3"/>
+  {% else %}
+    <line class="ams-seam" x1="14" y1="20" x2="274" y2="20"/>
+  {% endif %}
+  <rect class="ams-window" x="12" y="30" width="264" height="104" rx="8"/>
+  {# external holder #}
+  <rect class="ams-body" x="298" y="40" width="72" height="154" rx="12"/>
+  <rect class="ams-post" x="331" y="2" width="6" height="40" rx="3"/>
+
+  {% for v in ams %}
+    {% set cx = 326 if v.slot == "external" else 44 + 66 * loop.index0 %}
+    {% set x0 = 298 if v.slot == "external" else cx - 33 %}
+    <a href="{{ root }}slot/{{ v.slot }}/pick" aria-label="{{ v.label }}: {{ v.text }}">
+      <rect class="ams-hit" x="{{ x0 }}" y="30" width="{{ 72 if v.slot == 'external' else 66 }}" height="164"/>
+      {% if v.state == "empty" %}
+        <circle class="ams-empty" cx="{{ cx }}" cy="82" r="21"/>
+      {% else %}
+        <circle class="ams-track" cx="{{ cx }}" cy="82" r="27"/>
+        {% if v.fill is not none %}
+          <circle class="ams-fill" cx="{{ cx }}" cy="82" r="27" pathLength="100"
+                  stroke-dasharray="{{ '%.1f' | format(v.fill * 100) }} 100"
+                  transform="rotate(-90 {{ cx }} 82)"/>
+        {% endif %}
+        <circle class="ams-spool" cx="{{ cx }}" cy="82" r="21" style="fill: {{ v.color or '#9e9e9e' }}"/>
+        <circle class="ams-hub" cx="{{ cx }}" cy="82" r="6"/>
+      {% endif %}
+      <text class="ams-label" x="{{ cx }}" y="{{ 152 }}">{{ v.label }}</text>
+      <text class="ams-text {{ 'ams-warn' if v.state == 'unassigned' else '' }}" x="{{ cx }}" y="{{ 172 }}">{{ v.text }}</text>
+    </a>
+  {% endfor %}
+</svg>
+</div>

@@ -266,3 +266,43 @@ def test_spools_page_has_view_filter_and_sort_controls(client, s):
     assert 'value="table"' in html and 'value="cards"' in html
     assert re.search(rf'data-id="{a}"[^>]*data-brand="eSun"[^>]*data-material="PLA\+"'
                      rf'[^>]*data-where="tray"[^>]*data-grams="300"', html)
+
+
+# -- AMS picture ----------------------------------------------------------------
+from app.web import ams_view  # noqa: E402
+
+
+def test_ams_view_states(s):
+    i = s.add_spool("eSun", "PLA", "#112233", start_g=1000, remaining_g=250)
+    on_tray(s, "ams1_tray1", tray(), False); assign(s, "ams1_tray1", i)
+    on_tray(s, "ams1_tray2", tray(material="PETG", color="#888888"), False)
+    on_tray(s, "ams1_tray3", tray(empty=True), False)
+    spools = {sp.id: sp for sp in s.list_spools(include_archived=True)}
+    v = ams_view(s.list_slots(), spools)
+    assert [x["label"] for x in v] == ["T1", "T2", "T3", "T4", "Ext"]
+    assert v[0]["state"] == "assigned" and v[0]["fill"] == 0.25 and v[0]["text"] == "250 g"
+    assert v[0]["color"] == "#112233"
+    assert v[1]["state"] == "unassigned" and v[1]["color"] == "#888888"
+    assert v[1]["fill"] is None and v[1]["text"] == "?"
+    assert v[2]["state"] == "empty" and v[2]["text"] == "empty"
+    assert v[3]["state"] == "empty" and v[4]["state"] == "empty"
+
+
+def test_ams_view_fill_clamps(s):
+    a = s.add_spool("A", "PLA", "#000", start_g=0, remaining_g=0)
+    b = s.add_spool("B", "PLA", "#000", start_g=1000, remaining_g=1200)
+    assign(s, "ams1_tray1", a); assign(s, "ams1_tray2", b)
+    spools = {sp.id: sp for sp in s.list_spools(include_archived=True)}
+    v = ams_view(s.list_slots(), spools)
+    assert v[0]["fill"] == 0.0 and v[1]["fill"] == 1.0
+
+
+def test_trays_page_draws_ams(client, s):
+    html = client.get("/").text
+    assert "<svg" in html and 'class="ams ams-ams"' in html
+    assert 'href="./slot/ams1_tray1/pick"' in html and 'href="./slot/external/pick"' in html
+
+    async def noop():
+        pass
+    pro = TestClient(create_app(s, noop, ams_model="ams_2_pro")).get("/").text
+    assert 'class="ams ams-ams_2_pro"' in pro

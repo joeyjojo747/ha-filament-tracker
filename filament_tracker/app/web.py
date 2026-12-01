@@ -26,6 +26,24 @@ def grams(value) -> str:
     return f"{round(value or 0):.0f} g"
 
 
+def ams_view(slots, spools) -> list[dict]:
+    """What the AMS picture draws for each slot, in SLOTS order (Tray 1..4, then Ext)."""
+    out = []
+    for s in slots:
+        sp = spools.get(s.spool_id) if s.spool_id else None
+        label = "Ext" if s.slot == "external" else f"T{s.slot[-1]}"
+        if sp:
+            fill = min(1.0, max(0.0, sp.remaining_g / sp.start_g)) if sp.start_g > 0 else 0.0
+            out.append(dict(slot=s.slot, label=label, color=sp.color_hex or "", state="assigned",
+                            fill=fill, text=grams(sp.remaining_g)))
+        elif s.loaded:
+            out.append(dict(slot=s.slot, label=label, color=s.color_hex or "", state="unassigned",
+                            fill=None, text="?"))
+        else:
+            out.append(dict(slot=s.slot, label=label, color="", state="empty", fill=None, text="empty"))
+    return out
+
+
 TEMPLATES.env.filters["grams"] = grams
 TEMPLATES.env.globals["slot_label"] = slot_label
 TEMPLATES.env.globals["NEW"] = NEW
@@ -51,7 +69,7 @@ def _choice(store: Store, form, field: str) -> str:
     return store.canonical(field, typed or ("" if picked == NEW else picked))
 
 
-def create_app(store: Store, on_change: Callable[[], Awaitable]) -> FastAPI:
+def create_app(store: Store, on_change: Callable[[], Awaitable], ams_model: str = "ams") -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
     def page(request: Request, name: str, **ctx) -> HTMLResponse:
@@ -80,8 +98,9 @@ def create_app(store: Store, on_change: Callable[[], Awaitable]) -> FastAPI:
         held = [(u, prints.get(u.print_id)) for u in store.held_usage()]
         runout = [] if open_print else [s for s in store.list_slots() if s.emptied_in_print]
         to_split = [p for p in prints.values() if p.needs_split]
-        return page(request, "trays.html", slots=store.list_slots(), spools=spools,
-                    held=held, runout=runout, to_split=to_split)
+        slots = store.list_slots()
+        return page(request, "trays.html", slots=slots, spools=spools, held=held, runout=runout,
+                    to_split=to_split, ams=ams_view(slots, spools), ams_model=ams_model)
 
     @app.get("/slot/{slot}/pick", response_class=HTMLResponse)
     async def pick(request: Request, slot: str):

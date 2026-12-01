@@ -1,5 +1,5 @@
 name: Filament Tracker
-version: "0.2.0"
+version: "0.3.0"
 slug: filament_tracker
 image: ghcr.io/joeyjojo747/filament-tracker
 description: Tracks the grams left on every filament spool in a Bambu Lab AMS, any brand.
@@ -25,6 +25,7 @@ options:
   print_progress_entity: sensor.p1s_01p00a450601013_print_progress
   print_weight_entity: sensor.p1s_01p00a450601013_print_weight
   task_name_entity: sensor.p1s_01p00a450601013_task_name
+  ams_model: ams
 schema:
   ams1_tray1_entity: str
   ams1_tray2_entity: str
@@ -37,3 +38,4 @@ schema:
   task_name_entity: str
   notify_service: str
   panel_url: str?
+  ams_model: list(ams|ams_2_pro)

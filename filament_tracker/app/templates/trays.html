@@ -3,6 +3,7 @@
 {% block title %}Trays{% endblock %}
 {% block body %}
 <h1>Trays</h1>
+{% include "ams.html" %}
 
 {% for s in slots %}
   {% set sp = spools.get(s.spool_id) if s.spool_id else None %}

@@ -22,6 +22,9 @@ log = logging.getLogger("filament_tracker")
 UNAVAILABLE = {"state": "unavailable", "attributes": {}}
 
 
+AMS_MODELS = ("ams", "ams_2_pro")  # outlines the Trays page can draw
+
+
 @dataclass
 class Config:
     tray_entities: dict[str, str]
@@ -31,6 +34,7 @@ class Config:
     task_name_entity: str
     notify_service: str
     panel_url: str
+    ams_model: str = "ams"
 
     @classmethod
     def load(cls, path: str = "/data/options.json") -> "Config":
@@ -47,6 +51,7 @@ class Config:
             task_name_entity=o["task_name_entity"],
             notify_service=service,
             panel_url=str(o.get("panel_url") or "").strip(),  # "" = ask the Supervisor
+            ams_model=o.get("ams_model") if o.get("ams_model") in AMS_MODELS else "ams",
         )
 
     def all_entities(self) -> list[str]:

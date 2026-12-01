@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+
+- The Trays page opens with a picture of the AMS: Trays 1 to 4 left to right as on the
+  real unit, the external spool beside it. Each spool shows in its colour with a ring
+  for how full it is, and the grams left. Tap a spool to change it.
+- New option `ams_model` (`ams` or `ams_2_pro`) picks which AMS is drawn.
+
 ## 0.2.0
 
 - New spool is a button that opens the form in a pop-up, instead of sitting above the list.

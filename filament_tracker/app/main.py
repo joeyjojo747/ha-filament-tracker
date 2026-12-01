@@ -45,7 +45,7 @@ async def run() -> None:
         await publisher.sync(store)
 
     runner.on_actions = republish
-    server = uvicorn.Server(uvicorn.Config(create_app(store, republish), host="0.0.0.0", port=PORT,
+    server = uvicorn.Server(uvicorn.Config(create_app(store, republish, ams_model=cfg.ams_model), host="0.0.0.0", port=PORT,
                                            log_level="warning"))
     try:
         await asyncio.gather(runner.start(), server.serve(), *tasks)

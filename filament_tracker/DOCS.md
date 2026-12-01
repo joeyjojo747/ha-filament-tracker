@@ -38,6 +38,7 @@ The database is `/data/filament.db` inside the app and is included in Home Assis
 | `task_name_entity` | `sensor.p1s_01p00a450601013_task_name` | Task name |
 | `notify_service` | none, required | Phone notify service, e.g. `mobile_app_my_phone` |
 | `panel_url` | empty: the app's own sidebar page, read from the Supervisor | Page a notification opens. Only set it if tapping a notification opens the wrong page. |
+| `ams_model` | `ams` | Which AMS the Trays page draws: `ams` or `ams_2_pro`. Only changes the picture. |
 
 ## How it decides
 

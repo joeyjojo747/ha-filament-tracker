@@ -51,6 +51,23 @@
            border-radius: 8px; background: var(--bg); color: var(--fg); }
   .choice input { margin-top: 6px; }
   [hidden] { display: none !important; }
+  .ams { margin: 8px 0 12px; }
+  .ams svg { display: block; width: 100%; height: auto; }
+  .ams-body { fill: var(--card); stroke: var(--line); stroke-width: 2; }
+  .ams-lid { fill: var(--line); }
+  .ams-seam { stroke: var(--line); stroke-width: 2; }
+  .ams-strip, .ams-post { fill: var(--muted); }
+  .ams-window { fill: var(--bg); stroke: var(--line); }
+  .ams-hit { fill: transparent; }
+  .ams-track { fill: none; stroke: var(--line); stroke-width: 6; }
+  .ams-fill { fill: none; stroke: var(--accent); stroke-width: 6; stroke-linecap: round; }
+  .ams-spool { stroke: var(--muted); stroke-width: 1; }
+  .ams-hub { fill: var(--bg); stroke: var(--muted); stroke-width: 1; }
+  .ams-empty { fill: none; stroke: var(--muted); stroke-width: 2; stroke-dasharray: 4 4; }
+  .ams text { text-anchor: middle; fill: var(--fg); font: 600 15px system-ui, sans-serif; }
+  .ams .ams-text { font-weight: 400; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .ams .ams-warn { fill: var(--danger); font-weight: 700; }
+  .ams a:focus-visible .ams-hit { stroke: var(--accent); stroke-width: 2; }
   button.center { justify-content: center; }
   dialog { width: min(560px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); padding: 12px;
            border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--fg); }
