@@ -306,3 +306,66 @@ def test_trays_page_draws_ams(client, s):
         pass
     pro = TestClient(create_app(s, noop, ams_model="ams_2_pro")).get("/").text
     assert 'class="ams ams-ams_2_pro"' in pro
+
+
+# -- NFC tags ----------------------------------------------------------------
+@pytest.fixture
+def clock():
+    return [1000.0]
+
+
+@pytest.fixture
+def tclient(s, changes, clock):
+    async def on_change():
+        changes.append(1)
+    return TestClient(create_app(s, on_change, clock=lambda: clock[0]))
+
+
+def test_spool_page_shows_spool_and_link_button(tclient, s):
+    i = s.add_spool("Sid", "PETG", "#222222", remaining_g=640)
+    html = tclient.get(f"/spool/{i}").text
+    assert "Sid PETG" in html and "640 g" in html and "Link NFC tag" in html and "Unlink" not in html
+    assert f'action="../spool/{i}/tag/link"' in html
+
+
+def test_unknown_spool_page_is_404(tclient):
+    assert tclient.get("/spool/99").status_code == 404
+
+
+def test_link_opens_window_and_page_says_tap_now(tclient, s, clock):
+    i = s.add_spool("Sid", "PETG", "#222222")
+    r = tclient.post(f"/spool/{i}/tag/link", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == f"../../../spool/{i}"
+    assert s.tag_link(now=clock[0]) == i
+    html = tclient.get(f"/spool/{i}").text
+    assert "Tap the spool's tag" in html and 'http-equiv="refresh"' in html
+
+
+def test_linked_spool_page_offers_unlink(tclient, s, changes):
+    i = s.add_spool("Sid", "PETG", "#222222"); s.set_tag(i, "abc")
+    html = tclient.get(f"/spool/{i}").text
+    assert "NFC tag linked" in html and "Unlink" in html and 'http-equiv="refresh"' not in html
+    r = tclient.post(f"/spool/{i}/tag/unlink", follow_redirects=False)
+    assert r.headers["location"] == f"../../../spool/{i}" and s.get_spool(i).nfc_tag is None
+
+
+def test_spool_page_offers_waiting_trays(tclient, s):
+    i = s.add_spool("Sid", "PETG", "#222222")
+    on_tray(s, "ams1_tray2", tray(material="PETG"), False)
+    on_tray(s, "ams1_tray3", tray(material="PETG"), False)
+    html = tclient.get(f"/spool/{i}").text
+    assert 'action="../slot/ams1_tray2/assign"' in html and 'action="../slot/ams1_tray3/assign"' in html
+    r = tclient.post("/slot/ams1_tray3/assign", data={"spool_id": str(i), "apply_held": "on"})
+    assert r.status_code == 200 and s.get_slot("ams1_tray3").spool_id == i
+
+
+def test_spools_page_links_each_spool_page(tclient, s):
+    i = s.add_spool("Sid", "PETG", "#222222")
+    assert f'href="./spool/{i}"' in tclient.get("/spools").text
+
+
+def test_spool_page_has_no_absolute_links(tclient, s):
+    i = s.add_spool("Sid", "PETG", "#222222"); s.begin_tag_link(i, now=1000.0)
+    on_tray(s, "ams1_tray2", tray(material="PETG"), False)
+    html = tclient.get(f"/spool/{i}").text
+    assert 'href="/' not in html and 'action="/' not in html

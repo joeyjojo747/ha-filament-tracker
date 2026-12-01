@@ -18,7 +18,8 @@ CREATE TABLE IF NOT EXISTS spools (
     start_g REAL NOT NULL,
     remaining_g REAL NOT NULL,
     status TEXT NOT NULL DEFAULT 'storage',
-    overdrawn INTEGER NOT NULL DEFAULT 0
+    overdrawn INTEGER NOT NULL DEFAULT 0,
+    nfc_tag TEXT
 );
 CREATE TABLE IF NOT EXISTS slots (
     slot TEXT PRIMARY KEY,
@@ -55,6 +56,18 @@ CREATE TABLE IF NOT EXISTS usage (
 );
 """
 
+SCHEMA_VERSION = 1
+TAG_LINK_SECONDS = 60  # after "Link NFC tag", the next scan within this long is linked
+
+
+def _migrate(db: sqlite3.Connection) -> None:
+    """Bring an older database up to SCHEMA_VERSION. Caller holds the transaction."""
+    cols = {r["name"] for r in db.execute("PRAGMA table_info(spools)")}
+    if "nfc_tag" not in cols:  # before 0.4.0
+        db.execute("ALTER TABLE spools ADD COLUMN nfc_tag TEXT")
+    db.execute("CREATE UNIQUE INDEX IF NOT EXISTS spools_nfc_tag ON spools(nfc_tag)")
+    db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
 
 @dataclass
 class Spool:
@@ -67,6 +80,7 @@ class Spool:
     remaining_g: float
     status: str
     overdrawn: bool
+    nfc_tag: str | None = None
 
 
 @dataclass
@@ -129,11 +143,13 @@ def _row(cls, row):
 class Store:
     def __init__(self, path: str):
         self._lock = threading.RLock()
+        self._tag_link: tuple[int, float] | None = None  # (spool id, monotonic deadline), in memory only
         self._db = sqlite3.connect(path, check_same_thread=False)
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA foreign_keys = ON")
         with self._lock, self._db:
             self._db.executescript(_SCHEMA)
+            _migrate(self._db)
             self._db.executemany(
                 "INSERT OR IGNORE INTO slots (slot) VALUES (?)", [(s,) for s in SLOTS])
 
@@ -171,6 +187,30 @@ class Store:
         if not serial:
             return None
         return _row(Spool, self._one("SELECT * FROM spools WHERE serial = ?", (serial,)))
+
+    def spool_by_tag(self, tag) -> Spool | None:
+        if not tag:
+            return None
+        return _row(Spool, self._one("SELECT * FROM spools WHERE nfc_tag = ?", (tag,)))
+
+    def set_tag(self, spool_id, tag):
+        """Link an NFC tag id to a spool (None unlinks). A tag already on another spool raises IntegrityError."""
+        self._write("UPDATE spools SET nfc_tag = ? WHERE id = ?", (tag or None, spool_id))
+
+    def begin_tag_link(self, spool_id, now: float):
+        with self._lock:
+            self._tag_link = (spool_id, now + TAG_LINK_SECONDS)
+
+    def tag_link(self, now: float) -> int | None:
+        """The spool waiting for its tag to be scanned, while the link window is open."""
+        with self._lock:
+            if self._tag_link and now <= self._tag_link[1]:
+                return self._tag_link[0]
+            return None
+
+    def end_tag_link(self):
+        with self._lock:
+            self._tag_link = None
 
     def set_remaining(self, spool_id, grams):
         """A correction by hand: clamps at 0 and clears the overdrawn flag."""

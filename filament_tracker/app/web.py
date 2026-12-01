@@ -4,6 +4,7 @@ Every link, form action and redirect is relative: ingress serves the app under a
 """
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from typing import Awaitable, Callable
 
@@ -12,7 +13,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from app.db import SLOTS, Store
-from app.tracker import assign, pick_list, resolve_runout, split_print
+from app.tracker import assign, pick_list, resolve_runout, split_print, waiting_trays
 
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 NEW = "+new"  # the "Add new" choice in a brand or material dropdown
@@ -69,7 +70,8 @@ def _choice(store: Store, form, field: str) -> str:
     return store.canonical(field, typed or ("" if picked == NEW else picked))
 
 
-def create_app(store: Store, on_change: Callable[[], Awaitable], ams_model: str = "ams") -> FastAPI:
+def create_app(store: Store, on_change: Callable[[], Awaitable], ams_model: str = "ams",
+               clock: Callable[[], float] = time.monotonic) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
     def page(request: Request, name: str, **ctx) -> HTMLResponse:
@@ -171,6 +173,29 @@ def create_app(store: Store, on_change: Callable[[], Awaitable], ams_model: str 
         if gross is not None:
             store.set_remaining(spool_id, gross - reel)
         return await back(request, "spools")
+
+    @app.get("/spool/{spool_id}", response_class=HTMLResponse)
+    async def spool_page(request: Request, spool_id: int):
+        sp = spool_or_404(spool_id)
+        in_slot = next((s.slot for s in store.list_slots() if s.spool_id == spool_id), None)
+        trays = [] if sp.status == "archived" else waiting_trays(store)
+        return page(request, "spool.html", sp=sp, in_slot=in_slot, waiting=trays,
+                    held={t: store.held_usage(t) for t in trays},
+                    linking=store.tag_link(clock()) == spool_id)
+
+    @app.post("/spool/{spool_id}/tag/link")
+    async def link_tag(request: Request, spool_id: int):
+        spool_or_404(spool_id)
+        store.begin_tag_link(spool_id, clock())
+        return await back(request, f"spool/{spool_id}")
+
+    @app.post("/spool/{spool_id}/tag/unlink")
+    async def unlink_tag(request: Request, spool_id: int):
+        spool_or_404(spool_id)
+        if store.tag_link(clock()) == spool_id:
+            store.end_tag_link()
+        store.set_tag(spool_id, None)
+        return await back(request, f"spool/{spool_id}")
 
     @app.post("/spools/{spool_id}/archive")
     async def archive(request: Request, spool_id: int):

@@ -7,7 +7,7 @@ from aiohttp import WSMsgType, web
 from aiohttp.test_utils import TestServer
 
 from app.db import Store
-from app.ha import HA, Config, Runner, notification_for
+from app.ha import HA, Config, Runner, notification_for, notification_path
 from app.tracker import Action, assign
 from tests.conftest import load
 
@@ -45,9 +45,10 @@ class FakeHA:
         self.calls.append("get_states")
         return {e: self.states.get(e, {"state": "unavailable", "attributes": {}}) for e in entity_ids}
 
-    async def subscribe(self, entity_ids, callback, on_reconnect=None):
+    async def subscribe(self, entity_ids, callback, on_reconnect=None, on_tag=None):
         self.calls.append("subscribe")
         self.subscribed = list(entity_ids)
+        self.on_tag = on_tag
 
     async def notify(self, service, title, message, tag, url):
         self.notified.append(Note(service, title, message, tag, url))
@@ -217,6 +218,11 @@ async def server():
         await sock.send_json({"id": sub["id"], "type": "result", "success": True})
         await sock.send_json({"id": sub["id"], "type": "event", "event": {"variables": {"trigger": {
             "entity_id": "sensor.x", "to_state": {"entity_id": "sensor.x", "state": "on", "attributes": {}}}}}})
+        tags = await sock.receive_json()
+        seen["tags"] = tags
+        await sock.send_json({"id": tags["id"], "type": "result", "success": True})
+        await sock.send_json({"id": tags["id"], "type": "event", "event": {
+            "event_type": "tag_scanned", "data": {"tag_id": "abc-123", "device_id": "phone"}}})
         async for m in sock:
             if m.type == WSMsgType.CLOSE:
                 break
@@ -326,3 +332,79 @@ async def test_fetch_panel_url_reads_supervisor_self_info():
         assert await fetch_panel_url("T", str(srv.make_url("/nope"))) is None
     finally:
         await srv.close()
+
+
+# -- NFC tags ----------------------------------------------------------------
+async def test_real_client_subscribe_delivers_tag_scans(server):
+    srv, seen = server
+    ha = HA("T", ws_url=str(srv.make_url("/api/websocket")), rest_url=str(srv.make_url("/api")))
+    got = asyncio.Queue()
+
+    async def cb(entity_id, state):
+        pass
+
+    async def tag(tag_id):
+        await got.put(tag_id)
+
+    task = asyncio.create_task(ha.subscribe(["sensor.x"], cb, on_tag=tag))
+    try:
+        assert await asyncio.wait_for(got.get(), 5) == "abc-123"
+        assert seen["tags"]["type"] == "subscribe_events" and seen["tags"]["event_type"] == "tag_scanned"
+        assert seen["tags"]["id"] != seen["sub"]["id"]
+    finally:
+        task.cancel()
+        await ha.close()
+
+
+async def test_runner_subscribes_to_tag_scans(s, fake, cfg):
+    r = await started(s, fake, cfg)
+    assert fake.on_tag == r.handle_tag
+
+
+async def test_tag_scan_assigns_waiting_tray_and_notifies(s, fake, cfg):
+    fake.states = idle_states(cfg, tray2_untagged=True)
+    r = await started(s, fake, cfg)
+    i = s.add_spool("Sid", "PETG", "#222222"); s.set_tag(i, "abc")
+    seen = []
+
+    async def hook(actions):
+        seen.extend(actions)
+    r.on_actions = hook
+    await r.handle_tag("abc")
+    assert s.get_slot("ams1_tray2").spool_id == i
+    assert [n.title for n in fake.notified] == ["Tray 2: Sid PETG"]
+    assert fake.notified[0].tag == "filament_ask_spool_ams1_tray2"  # replaces the question
+    assert any(a.kind == "publish" for a in seen)
+
+
+async def test_tag_scan_with_nothing_waiting_opens_the_spool(s, fake, cfg):
+    r = await started(s, fake, cfg)
+    i = s.add_spool("Sid", "PETG", "#222222"); s.set_tag(i, "abc")
+    await r.handle_tag("abc")
+    assert fake.notified[0].url == f"/hassio/ingress/local_filament_tracker/spool/{i}"
+
+
+def test_tag_notification_copy(s):
+    i = s.add_spool("Sid", "PETG", "#222222", remaining_g=640.4)
+    j = s.add_spool("eSun", "PLA+", "#ffffff")
+    assert notification_for(Action("tag_linked", spool_id=i), s) == (
+        "NFC tag linked", "Sid PETG", "filament_tag")
+    assert notification_for(Action("tag_taken", spool_id=j), s) == (
+        "Tag already linked", "This tag is on eSun PLA+. Unlink it there first.", "filament_tag")
+    assert notification_for(Action("tag_unknown"), s) == (
+        "Tag not linked", "Open a spool and tap Link NFC tag, then tap this tag again.", "filament_tag")
+    assert notification_for(Action("tag_assigned", slot="ams1_tray3", spool_id=i), s) == (
+        "Tray 3: Sid PETG", "Spool set by NFC tag.", "filament_ask_spool_ams1_tray3")
+    assert notification_for(Action("tag_choose_tray", spool_id=i), s) == (
+        "Which tray?", "Sid PETG: more than one tray is waiting. Pick the one it went into.", "filament_tag")
+    assert notification_for(Action("tag_open", spool_id=i), s) == ("Sid PETG", "640 g left.", "filament_tag")
+
+
+def test_notification_paths():
+    assert notification_path(Action("tag_open", spool_id=4)) == "spool/4"
+    assert notification_path(Action("tag_choose_tray", spool_id=4)) == "spool/4"
+    assert notification_path(Action("tag_taken", spool_id=4)) == "spool/4"
+    assert notification_path(Action("tag_linked", spool_id=4)) == "spool/4"
+    assert notification_path(Action("tag_unknown")) == "spools"
+    assert notification_path(Action("ask_spool", slot="ams1_tray2")) == ""
+    assert notification_path(Action("tag_assigned", slot="ams1_tray2", spool_id=4)) == ""

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+- NFC tags on spools: link a sticker to a spool from its new spool page, then tap the
+  sticker with the Home Assistant phone app to put the spool in the tray that is waiting
+  for it. With several trays waiting it asks which one; with none it opens the spool.
+- Each spool has its own page (from the Spools page), which also offers the waiting trays.
+- The database now records its schema version.
+
 ## 0.3.0
 
 - The Trays page opens with a picture of the AMS: Trays 1 to 4 left to right as on the

@@ -12,9 +12,11 @@ EXTERNAL = "external"
 
 @dataclass
 class Action:
-    kind: Literal["ask_spool", "ask_runout", "ask_split", "publish"]
+    kind: Literal["ask_spool", "ask_runout", "ask_split", "publish",
+                  "tag_linked", "tag_taken", "tag_unknown", "tag_assigned", "tag_choose_tray", "tag_open"]
     slot: str | None = None
     print_id: int | None = None
+    spool_id: int | None = None
 
 
 def _same_colour(a: str, b: str) -> bool:
@@ -275,3 +277,37 @@ def split_print(store: Store, print_id: int, grams_by_slot: dict[str, float]) ->
     if store.record_split(print_id, _usage_rows(slot_spools, grams_by_slot, estimated=False)):
         return [Action("publish")]
     return []
+
+
+def waiting_trays(store: Store) -> list[str]:
+    """AMS trays holding a spool the app doesn't know yet (it asked which spool went in)."""
+    return [s.slot for s in store.list_slots()
+            if s.slot in AMS_SLOTS and s.loaded and s.spool_id is None]
+
+
+def on_tag(store: Store, tag_id: str, now: float) -> list[Action]:
+    """The owner tapped their phone on an NFC tag.
+
+    While a "Link NFC tag" window is open the tag is linked to that spool. Otherwise a
+    linked spool goes into the one tray waiting for it; with no tray or several trays
+    waiting, the owner is shown the spool instead, so nothing is ever guessed.
+    """
+    linking = store.tag_link(now)
+    if linking is not None:
+        store.end_tag_link()
+        owner = store.spool_by_tag(tag_id)
+        if owner is not None and owner.id != linking:
+            return [Action("tag_taken", spool_id=owner.id)]
+        store.set_tag(linking, tag_id)
+        return [Action("tag_linked", spool_id=linking)]
+
+    sp = store.spool_by_tag(tag_id)
+    if sp is None:
+        return [Action("tag_unknown")]
+    trays = waiting_trays(store)
+    if sp.status == "archived" or not trays:
+        return [Action("tag_open", spool_id=sp.id)]
+    if len(trays) > 1:
+        return [Action("tag_choose_tray", spool_id=sp.id)]
+    return [Action("tag_assigned", slot=trays[0], spool_id=sp.id),
+            *assign(store, trays[0], sp.id, apply_held=True)]

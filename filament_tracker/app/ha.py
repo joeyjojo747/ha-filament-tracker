@@ -1,12 +1,15 @@
 """Home Assistant shell: websocket subscription, REST state reads, phone notifications.
 
 Read-only towards the printer: the only service ever called is notify.<service>.
+Besides the printer's entities it listens to tag_scanned, the event the Home Assistant
+phone app fires when it reads an NFC tag.
 """
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Awaitable, Callable
@@ -15,7 +18,7 @@ import aiohttp
 
 from app.bambu import parse_tray, parse_tray_weights, print_phase
 from app.db import SLOTS, Store
-from app.tracker import Action, on_print_status, on_print_weight, on_tray, reconcile
+from app.tracker import Action, on_print_status, on_print_weight, on_tag, on_tray, reconcile
 
 log = logging.getLogger("filament_tracker")
 
@@ -76,7 +79,32 @@ def notification_for(action: Action, store: Store) -> tuple[str, str, str] | Non
         name = pr.task_name if pr else "A print"
         return ("Print needs splitting", f"{name}: enter grams per tray.",
                 f"filament_ask_split_{action.print_id}")
+    if action.kind == "tag_unknown":
+        return ("Tag not linked", "Open a spool and tap Link NFC tag, then tap this tag again.", "filament_tag")
+    if not action.kind.startswith("tag_"):
+        return None
+    sp = store.get_spool(action.spool_id)
+    name = f"{sp.brand} {sp.material}" if sp else "A spool"
+    if action.kind == "tag_linked":
+        return ("NFC tag linked", name, "filament_tag")
+    if action.kind == "tag_taken":
+        return ("Tag already linked", f"This tag is on {name}. Unlink it there first.", "filament_tag")
+    if action.kind == "tag_assigned":  # same tag as the question, so it replaces it on the phone
+        return (f"{_slot_label(action.slot)}: {name}", "Spool set by NFC tag.", f"filament_ask_spool_{action.slot}")
+    if action.kind == "tag_choose_tray":
+        return ("Which tray?", f"{name}: more than one tray is waiting. Pick the one it went into.", "filament_tag")
+    if action.kind == "tag_open":
+        return (name, f"{round(sp.remaining_g) if sp else 0} g left.", "filament_tag")
     return None
+
+
+def notification_path(action: Action) -> str:
+    """Page a notification opens, relative to the app's panel ("" = the Trays page)."""
+    if action.kind == "tag_unknown":
+        return "spools"
+    if action.kind in ("tag_linked", "tag_taken", "tag_choose_tray", "tag_open"):
+        return f"spool/{action.spool_id}"
+    return ""
 
 
 def panel_url_from_self_info(body: dict) -> str | None:
@@ -148,11 +176,13 @@ class HA:
             log.warning("notify.%s failed: %s", service, e)
 
     async def subscribe(self, entity_ids, callback: Callable[[str, dict], Awaitable],
-                        on_reconnect: Callable[[], Awaitable] | None = None) -> None:
+                        on_reconnect: Callable[[], Awaitable] | None = None,
+                        on_tag: Callable[[str], Awaitable] | None = None) -> None:
         """Run forever: deliver state changes of entity_ids to callback, reconnecting with backoff.
 
         on_reconnect is awaited after every successful subscription, so changes missed
-        while disconnected are picked up.
+        while disconnected are picked up. on_tag, when given, gets the tag id of every
+        tag_scanned event (an NFC tag read by the phone app).
         """
         delay = 1
         while True:
@@ -166,6 +196,8 @@ class HA:
                         raise ConnectionError(f"websocket auth failed: {msg.get('type')}")
                     await ws.send_json({"id": 1, "type": "subscribe_trigger",
                                         "trigger": {"platform": "state", "entity_id": list(entity_ids)}})
+                    if on_tag is not None:
+                        await ws.send_json({"id": 2, "type": "subscribe_events", "event_type": "tag_scanned"})
                     log.info("connected to Home Assistant")
                     delay = 1
                     if on_reconnect is not None:
@@ -177,6 +209,14 @@ class HA:
                         if data.get("type") == "result" and not data.get("success", True):
                             raise ConnectionError(f"subscribe failed: {data.get('error')}")
                         if data.get("type") != "event":
+                            continue
+                        if data.get("id") == 2:
+                            tag_id = (data.get("event", {}).get("data") or {}).get("tag_id")
+                            if tag_id and on_tag is not None:
+                                try:
+                                    await on_tag(str(tag_id))
+                                except Exception:
+                                    log.exception("error handling tag scan")
                             continue
                         trig = data.get("event", {}).get("variables", {}).get("trigger", {})
                         to_state = trig.get("to_state")
@@ -211,7 +251,8 @@ class Runner:
             await self.resync()
         except Exception as e:  # Core not up yet: subscribe retries, and resyncs once connected
             log.warning("first read of Home Assistant failed (%s); will retry", e)
-        await self.ha.subscribe(self.cfg.all_entities(), self.handle_state, on_reconnect=self.resync)
+        await self.ha.subscribe(self.cfg.all_entities(), self.handle_state, on_reconnect=self.resync,
+                                on_tag=self.handle_tag)
 
     async def resync(self) -> None:
         """Read every entity and bring the store in line (start-up and after reconnect)."""
@@ -245,6 +286,11 @@ class Runner:
                     actions = self._status_actions({**others, self.cfg.print_status_entity: state})
         await self._dispatch(actions)
 
+    async def handle_tag(self, tag_id: str) -> None:
+        async with self._lock:
+            actions = on_tag(self.store, tag_id, time.monotonic())
+        await self._dispatch(actions)
+
     # -- internals -------------------------------------------------------------
     def _status_actions(self, states: dict[str, dict]) -> list[Action]:
         phase = print_phase(states[self.cfg.print_status_entity].get("state"))
@@ -266,6 +312,8 @@ class Runner:
             note = notification_for(a, self.store)
             if note is not None:
                 title, message, tag = note
-                await self.ha.notify(self.cfg.notify_service, title, message, tag, self.cfg.panel_url)
+                path = notification_path(a)
+                url = f"{self.cfg.panel_url.rstrip('/')}/{path}" if path else self.cfg.panel_url
+                await self.ha.notify(self.cfg.notify_service, title, message, tag, url)
         if actions and self.on_actions is not None:
             await self.on_actions(actions)

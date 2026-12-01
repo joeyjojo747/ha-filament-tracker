@@ -79,13 +79,14 @@
     <div class="row head">
       <div class="swatch" style="background: {{ sp.color_hex }}"></div>
       <div class="grow">
-        <div class="name">{{ sp.brand }} {{ sp.material }} {% if sp.serial %}<span class="tag">(tag)</span>{% endif %}</div>
+        <div class="name">{{ sp.brand }} {{ sp.material }} {% if sp.serial %}<span class="tag">(tag)</span>{% endif %}{% if sp.nfc_tag %}<span class="tag">(NFC)</span>{% endif %}</div>
         <div class="muted where">{{ slot_label(in_slot[sp.id]) if sp.id in in_slot else "in storage" }}</div>
         {% if sp.overdrawn %}<div class="alert">Overdrawn: check the weight</div>{% endif %}
       </div>
       <span class="grams">{{ sp.remaining_g | grams }}</span>
     </div>
     <div class="more">
+    <a class="button wide" href="{{ root }}spool/{{ sp.id }}">Spool page and NFC tag</a>
     <details>
       <summary>Re-weigh</summary>
       <form method="post" action="{{ root }}spools/{{ sp.id }}/reweigh">

@@ -54,6 +54,30 @@ The database is `/data/filament.db` inside the app and is included in Home Assis
 - A spool that empties mid-print, or a split that changes mid-print, flags the print for review.
 - Each print is counted once, even across restarts.
 
+## NFC tags on spools
+
+Spools without a Bambu RFID tag can carry a cheap NFC sticker (NTAG213 or NTAG215), so a
+tap of your phone tells the app which spool you loaded instead of picking it from a list.
+The AMS doesn't read these stickers and isn't affected by them.
+
+**Once per sticker:** in the Home Assistant phone app open Settings → Companion app →
+Tags, write the sticker, and stick it on the side of the spool.
+
+**Once per spool:** open the spool (Spools → the spool → *Spool page and NFC tag*), tap
+**Link NFC tag**, then tap the sticker with your phone within 60 seconds. You get a
+"NFC tag linked" notification and the page shows the tag. A tag already on another spool
+is not moved: unlink it there first.
+
+**From then on:**
+
+- Load the spool and, when the app asks which spool went in, tap the sticker. If that is
+  the only tray waiting, the spool goes in it (with any grams held for that tray) and the
+  question is replaced by a confirmation.
+- If more than one tray is waiting, the app doesn't guess: the notification opens the
+  spool's page and you pick the tray.
+- With no tray waiting, the tap opens the spool's page. An unlinked tag says so.
+- Taps never assign the external spool or an archived spool.
+
 ## Findings from the real printer
 
 Left open by the design, to be filled in after acceptance:

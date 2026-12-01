@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% set here = "spools" %}
+{% block title %}{{ sp.brand }} {{ sp.material }}{% endblock %}
+{% block body %}
+{% if linking %}<meta http-equiv="refresh" content="3">{% endif %}
+<div class="card row">
+  <div class="swatch" style="background: {{ sp.color_hex }}"></div>
+  <div class="grow">
+    <h1 style="margin:0">{{ sp.brand }} {{ sp.material }}</h1>
+    <div class="muted">{% if sp.status == "archived" %}archived{% elif in_slot %}{{ slot_label(in_slot) }}{% else %}in storage{% endif %}</div>
+    {% if sp.overdrawn %}<div class="alert">Overdrawn: check the weight</div>{% endif %}
+  </div>
+  <span class="grams">{{ sp.remaining_g | grams }}</span>
+</div>
+
+{% if waiting %}
+  <div class="banner">
+    <div>{{ "Is this the spool you just loaded?" if waiting | length == 1 else "Which tray did it go into?" }}</div>
+    {% for t in waiting %}
+      <form method="post" action="{{ root }}slot/{{ t }}/assign">
+        <input type="hidden" name="spool_id" value="{{ sp.id }}">
+        {% if held[t] %}<input type="hidden" name="apply_held" value="on">{% endif %}
+        <button class="wide primary" type="submit">Put in {{ slot_label(t) }}
+          {% if held[t] %}(and apply {{ held[t] | sum(attribute="grams") | grams }} waiting){% endif %}</button>
+      </form>
+    {% endfor %}
+  </div>
+{% endif %}
+
+<h2>NFC tag</h2>
+{% if linking %}
+  <div class="banner">Tap the spool's tag with your phone now. This page updates once it's linked.</div>
+{% elif sp.nfc_tag %}
+  <p>NFC tag linked. Tap it with your phone to load this spool into a tray or to open this page.</p>
+  <form method="post" action="{{ root }}spool/{{ sp.id }}/tag/unlink" class="actions">
+    <button type="submit">Unlink tag</button>
+  </form>
+{% else %}
+  <p class="muted">No tag yet. Write a sticker in the Home Assistant app (Settings → Companion app → Tags), stick it on the spool, then:</p>
+{% endif %}
+{% if not linking %}
+  <form method="post" action="{{ root }}spool/{{ sp.id }}/tag/link" class="actions">
+    <button class="{{ '' if sp.nfc_tag else 'primary' }} wide" type="submit">{{ "Link a different tag" if sp.nfc_tag else "Link NFC tag" }}</button>
+  </form>
+{% endif %}
+
+<a class="button wide" href="{{ root }}spools">Re-weigh or edit on the Spools page</a>
+{% endblock %}
